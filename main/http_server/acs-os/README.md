@@ -72,6 +72,17 @@ npm run build
 npm run preview
 ```
 
+### Checks
+
+```bash
+npm run typecheck     # tsc --noEmit (runs in CI)
+npm test              # Vitest unit tests (runs in CI)
+npm run lint          # ESLint (not in CI yet: existing errors)
+npm run format:check  # Prettier (not in CI yet: tree not formatted)
+```
+
+CI also fails the build when `dist/acs-os/` exceeds 75% of the 2 MB `www` SPIFFS partition.
+
 The build outputs to `dist/acs-os/` with pre-compressed `.gz` and `.br` files for optimal embedded serving.
 
 ## Known Bugs

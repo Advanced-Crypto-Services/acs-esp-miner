@@ -14,11 +14,20 @@ jobs:
         node-version: '22.12.0'
     - name: Build web dist
       working-directory: ./main/http_server/acs-os
-      # acs-os has no committed package-lock.json, so npm ci cannot run;
-      # main/CMakeLists.txt uses npm i for local builds too.
+      # lint is not run yet: eslint reports 40 errors on the current code
       run: |
-        npm install --no-audit --no-fund
+        npm ci
+        npm run typecheck
+        npm test
         npm run build
+    - name: Check the web bundle fits the www partition
+      working-directory: ./main/http_server/acs-os
+      # www is 2 MB SPIFFS (partitions.csv); keep about 25% headroom for metadata
+      run: |
+        limit=$(( 2 * 1024 * 1024 * 75 / 100 ))
+        size=$(du -sb dist/acs-os | cut -f1)
+        echo "bundle $size bytes, limit $limit"
+        [ "$size" -le "$limit" ]
     - name: esp-idf build
       uses: espressif/esp-idf-ci-action@v1
       with:

@@ -5,7 +5,12 @@
     "dev": "vite",
     "build:old": "vite build",
     "build": "vite build && node gzip-preact.js",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.1.6",
@@ -24,8 +29,10 @@
     "eslint": "^9.28.0",
     "eslint-plugin-react": "^7.37.2",
     "eslint-plugin-react-hooks": "^5.1.0",
+    "prettier": "^3.10.2",
     "terser": "^5.43.1",
     "typescript": "^5.8.3",
-    "vite": "^6.0.4"
+    "vite": "^6.0.4",
+    "vitest": "^5.1.2"
   }
 }
