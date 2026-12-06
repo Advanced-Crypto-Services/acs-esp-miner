@@ -6,7 +6,7 @@
 
 ## Bugs / Fix
 
-- [ ] [p:high] [src:wrap-up] [2026-12-06] Fix clang-tidy setup: `idf.py clang-check` ignores `.clang-tidy` (reports readability-* and easily-swappable-parameters) and `HeaderFilterRegex` matches `~/esp/esp-idf/components/` (340k lines of IDF noise). `CLAUDE.md` wrongly says clang-check uses `.clang-tidy`; correct it in the same change
+- [x] [p:high] [src:wrap-up] [2026-12-06] Fix clang-tidy setup: `idf.py clang-check` ignores `.clang-tidy` (reports readability-* and easily-swappable-parameters) and `HeaderFilterRegex` matches `~/esp/esp-idf/components/` (340k lines of IDF noise). `CLAUDE.md` wrongly says clang-check uses `.clang-tidy`; correct it in the same change
 - [ ] [p:med] [src:wrap-up] [2026-12-06] Fix `test/CMakeLists.txt` default `TEST_COMPONENTS` ("bm1397 stratum"): `bm1397` no longer exists, so the `asic` tests never build by default
 
 ## Chores
