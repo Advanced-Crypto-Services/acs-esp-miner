@@ -244,7 +244,6 @@ const ChartContent = () => {
               updateInterval={chartConfig.intervalSeconds * 1000}
               maxDataPoints={chartConfig.dataPoints}
               color='#10b981'
-              unit='GH/s'
               defaultUseAreaChart={true}
               defaultDataAggregation={5}
               chartConfigs={CHART_CONFIGS}

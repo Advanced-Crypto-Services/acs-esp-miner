@@ -1,0 +1,9 @@
+Checks: >-
+  -*,
+  bugprone-*,
+  clang-analyzer-*,
+  performance-*,
+  -bugprone-easily-swappable-parameters
+WarningsAsErrors: ''
+# clang-tidy matches this against absolute paths: do not anchor it with ^
+HeaderFilterRegex: '/(main|components)/'

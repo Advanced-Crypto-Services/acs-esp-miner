@@ -28,3 +28,8 @@ managed_components/*
 
 # macOS
 **/.DS_Store
+
+# Local agent session state
+.ai/
+.claude/state/
+.claude/settings.local.json
