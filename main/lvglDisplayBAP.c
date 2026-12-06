@@ -102,6 +102,23 @@ static TickType_t lastUpdateTime = 0;
 static uint8_t displayBufferBAP[MAX_BUFFER_SIZE_BAP];
 static uint8_t settingsBufferBAP[MAX_BUFFER_SIZE_BAP];
 
+// Copy a BAP string payload into dst and terminate it. data_len comes from the
+// frame (up to 255), so it must be checked against dst: an unbounded copy here
+// let a long pool user from the display overflow the stack. A payload that does
+// not fit is dropped, not truncated: a cut pool user, URL or password is wrong.
+static bool bap_copy_string(char *dst, size_t dst_size, const uint8_t *src, uint8_t len)
+{
+    if (dst_size == 0 || len >= dst_size) {
+        if (dst_size > 0) {
+            dst[0] = '\0';
+        }
+        return false;
+    }
+    memcpy(dst, src, len);
+    dst[len] = '\0';
+    return true;
+}
+
 // Static Network Variables
 static char lastSsid[32] = {0};
 static char lastIpAddress[16] = {0};
@@ -694,9 +711,12 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                     case LVGL_REG_SETTINGS_HOSTNAME:
                     {
                         ESP_LOGI("Serial BAP", "Received hostname");
-                        char hostname[64] = {0};  // Create temporary buffer
-                        strncpy(hostname, (const char *)(buf + 4), data_len);
-                        hostname[data_len] = '\0';  // Ensure null termination
+                        char hostname[64] = {0};
+                        if (!bap_copy_string(hostname, sizeof(hostname), buf + 4, data_len)) {
+                            ESP_LOGE("Serial BAP", "Dropped hostname for register 0x%02X: %u bytes, max %u",
+                                     buf[2], (unsigned)data_len, (unsigned)(sizeof(hostname) - 1));
+                            break;
+                        }
                         ESP_LOGI("Serial BAP", "Hostname: %s", hostname);
                         nvs_config_set_string(NVS_CONFIG_HOSTNAME, hostname);
                         break;
@@ -704,9 +724,12 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                 case LVGL_REG_SETTINGS_WIFI_SSID:
                     {
                         ESP_LOGI("Serial BAP", "Received wifi ssid");
-                        char ssid[64] = {0};  // Create temporary buffer
-                        strncpy(ssid, (const char *)(buf + 4), data_len);
-                        ssid[data_len] = '\0';  // Ensure null termination
+                        char ssid[64] = {0};
+                        if (!bap_copy_string(ssid, sizeof(ssid), buf + 4, data_len)) {
+                            ESP_LOGE("Serial BAP", "Dropped ssid for register 0x%02X: %u bytes, max %u",
+                                     buf[2], (unsigned)data_len, (unsigned)(sizeof(ssid) - 1));
+                            break;
+                        }
                         ESP_LOGI("Serial BAP", "SSID: %s", ssid);
                         nvs_config_set_string(NVS_CONFIG_WIFI_SSID, ssid);
                         break;
@@ -714,9 +737,12 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                 case LVGL_REG_SETTINGS_WIFI_PASSWORD:
                     {
                         ESP_LOGI("Serial BAP", "Received wifi password");
-                        char password[64] = {0};  // Create temporary buffer
-                        strncpy(password, (const char *)(buf + 4), data_len);
-                        password[data_len] = '\0';  // Ensure null termination
+                        char password[64] = {0};
+                        if (!bap_copy_string(password, sizeof(password), buf + 4, data_len)) {
+                            ESP_LOGE("Serial BAP", "Dropped password for register 0x%02X: %u bytes, max %u",
+                                     buf[2], (unsigned)data_len, (unsigned)(sizeof(password) - 1));
+                            break;
+                        }
                         ESP_LOGI("Serial BAP", "Password: %s", password);
                         nvs_config_set_string(NVS_CONFIG_WIFI_PASS, password);
                         break;
@@ -724,9 +750,12 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                 case LVGL_REG_SETTINGS_STRATUM_URL_MAIN:
                     {
                         ESP_LOGI("Serial BAP", "Received stratum url main");
-                        char url[128] = {0};  // Create temporary buffer
-                        strncpy(url, (const char *)(buf + 4), data_len);
-                        url[data_len] = '\0';  // Ensure null termination
+                        char url[128] = {0};
+                        if (!bap_copy_string(url, sizeof(url), buf + 4, data_len)) {
+                            ESP_LOGE("Serial BAP", "Dropped url for register 0x%02X: %u bytes, max %u",
+                                     buf[2], (unsigned)data_len, (unsigned)(sizeof(url) - 1));
+                            break;
+                        }
                         ESP_LOGI("Serial BAP", "URL: %s", url);
                         nvs_config_set_string(NVS_CONFIG_STRATUM_URL, url);
                         break;
@@ -739,9 +768,12 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                 case LVGL_REG_SETTINGS_STRATUM_USER_MAIN:
                     {
                         ESP_LOGI("Serial BAP", "Received stratum user main");
-                        char user[64] = {0};  // Create temporary buffer
-                        strncpy(user, (const char *)(buf + 4), data_len);
-                        user[data_len] = '\0';  // Ensure null termination
+                        char user[128] = {0};
+                        if (!bap_copy_string(user, sizeof(user), buf + 4, data_len)) {
+                            ESP_LOGE("Serial BAP", "Dropped user for register 0x%02X: %u bytes, max %u",
+                                     buf[2], (unsigned)data_len, (unsigned)(sizeof(user) - 1));
+                            break;
+                        }
                         ESP_LOGI("Serial BAP", "User: %s", user);
                         nvs_config_set_string(NVS_CONFIG_STRATUM_USER, user);
                         break;
@@ -749,9 +781,12 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                 case LVGL_REG_SETTINGS_STRATUM_PASSWORD_MAIN:
                     {
                         ESP_LOGI("Serial BAP", "Received stratum password main");
-                        char password[64] = {0};  // Create temporary buffer
-                        strncpy(password, (const char *)(buf + 4), data_len);
-                        password[data_len] = '\0';  // Ensure null termination
+                        char password[64] = {0};
+                        if (!bap_copy_string(password, sizeof(password), buf + 4, data_len)) {
+                            ESP_LOGE("Serial BAP", "Dropped password for register 0x%02X: %u bytes, max %u",
+                                     buf[2], (unsigned)data_len, (unsigned)(sizeof(password) - 1));
+                            break;
+                        }
                         ESP_LOGI("Serial BAP", "Password: %s", password);
                         nvs_config_set_string(NVS_CONFIG_STRATUM_PASS, password);
                         break;
@@ -759,9 +794,12 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                 case LVGL_REG_SETTINGS_STRATUM_URL_FALLBACK:
                     {
                         ESP_LOGI("Serial BAP", "Received stratum url fallback");
-                        char url[128] = {0};  // Create temporary buffer
-                        strncpy(url, (const char *)(buf + 4), data_len);
-                        url[data_len] = '\0';  // Ensure null termination
+                        char url[128] = {0};
+                        if (!bap_copy_string(url, sizeof(url), buf + 4, data_len)) {
+                            ESP_LOGE("Serial BAP", "Dropped url for register 0x%02X: %u bytes, max %u",
+                                     buf[2], (unsigned)data_len, (unsigned)(sizeof(url) - 1));
+                            break;
+                        }
                         ESP_LOGI("Serial BAP", "URL: %s", url);
                         nvs_config_set_string(NVS_CONFIG_FALLBACK_STRATUM_URL, url);
                         break;
@@ -774,9 +812,12 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                 case LVGL_REG_SETTINGS_STRATUM_USER_FALLBACK:
                     {
                         ESP_LOGI("Serial BAP", "Received stratum user fallback");
-                        char user[64] = {0};  // Create temporary buffer
-                        strncpy(user, (const char *)(buf + 4), data_len);
-                        user[data_len] = '\0';  // Ensure null termination
+                        char user[128] = {0};
+                        if (!bap_copy_string(user, sizeof(user), buf + 4, data_len)) {
+                            ESP_LOGE("Serial BAP", "Dropped user for register 0x%02X: %u bytes, max %u",
+                                     buf[2], (unsigned)data_len, (unsigned)(sizeof(user) - 1));
+                            break;
+                        }
                         ESP_LOGI("Serial BAP", "User: %s", user);
                         nvs_config_set_string(NVS_CONFIG_FALLBACK_STRATUM_USER, user);
                         break;
@@ -784,9 +825,12 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                 case LVGL_REG_SETTINGS_STRATUM_PASSWORD_FALLBACK:
                     {
                         ESP_LOGI("Serial BAP", "Received stratum password fallback");
-                        char password[64] = {0};  // Create temporary buffer
-                        strncpy(password, (const char *)(buf + 4), data_len);
-                        password[data_len] = '\0';  // Ensure null termination
+                        char password[64] = {0};
+                        if (!bap_copy_string(password, sizeof(password), buf + 4, data_len)) {
+                            ESP_LOGE("Serial BAP", "Dropped password for register 0x%02X: %u bytes, max %u",
+                                     buf[2], (unsigned)data_len, (unsigned)(sizeof(password) - 1));
+                            break;
+                        }
                         ESP_LOGI("Serial BAP", "Password: %s", password);
                         nvs_config_set_string(NVS_CONFIG_FALLBACK_STRATUM_PASS, password);
                         break;
@@ -844,9 +888,12 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                 case LVGL_REG_SPECIAL_PRESET:
                     ESP_LOGI("Serial BAP", "Received preset");
                     ESP_LOGI("Serial BAP", "RAW HEX: %02X", buf[4]);
-                    char preset[32] = {0};  // Initialize buffer for preset string
-                    strncpy(preset, (const char *)(buf + 4), data_len);  // Copy the string data
-                    preset[data_len] = '\0';  // Ensure null termination
+                    char preset[32] = {0};
+                    if (!bap_copy_string(preset, sizeof(preset), buf + 4, data_len)) {
+                        ESP_LOGE("Serial BAP", "Dropped preset for register 0x%02X: %u bytes, max %u",
+                                 buf[2], (unsigned)data_len, (unsigned)(sizeof(preset) - 1));
+                        break;
+                    }
                     ESP_LOGI("Serial BAP", "Preset: %s", preset);
                     if (apply_preset(GLOBAL_STATE->device_model, preset)) {
                         ESP_LOGI("Serial BAP", "Preset applied successfully");
@@ -871,9 +918,12 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                 // current theme
                 case LVGL_REG_THEME_CURRENT:
                     ESP_LOGI("Serial BAP", "Received current theme");
-                    char themeName[32] = {0};  // Create temporary buffer
-                    strncpy(themeName, (const char *)(buf + 4), data_len);
-                    themeName[data_len] = '\0';  // Ensure null termination
+                    char themeName[32] = {0};
+                    if (!bap_copy_string(themeName, sizeof(themeName), buf + 4, data_len)) {
+                        ESP_LOGE("Serial BAP", "Dropped themeName for register 0x%02X: %u bytes, max %u",
+                                 buf[2], (unsigned)data_len, (unsigned)(sizeof(themeName) - 1));
+                        break;
+                    }
                     ESP_LOGI("Serial BAP", "Theme: %s", themeName);
                     theme = themePresetFromString(themeName);
                     initializeTheme(theme);
