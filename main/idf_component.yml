@@ -1,7 +1,10 @@
 ## IDF Component Manager Manifest File
 dependencies:
-  lvgl/lvgl: "^9"
-  espressif/esp_lvgl_port: "^2.4.3"
+  # Exact versions: "^9" let each fresh build take the newest LVGL, and
+  # LVGL 9.6 no longer accepts the unquoted LV_CONF_PATH in main/CMakeLists.txt.
+  # 9.2.2 was current when lv_conf.h and this dependency were added (Dec 2024).
+  lvgl/lvgl: "9.2.2"
+  espressif/esp_lvgl_port: "2.4.3"
   ## Required IDF version
   idf:
     version: ">=5.4.0"
