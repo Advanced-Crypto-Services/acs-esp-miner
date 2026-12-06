@@ -5,5 +5,9 @@ Checks: >-
   performance-*,
   -bugprone-easily-swappable-parameters
 WarningsAsErrors: ''
-# clang-tidy matches this against absolute paths: do not anchor it with ^
-HeaderFilterRegex: '/(main|components)/'
+# clang-tidy matches this against absolute paths: do not anchor it with ^.
+# Name the project's components: a bare /components/ also matches
+# esp-idf/components/, and esp-clang 18 has no ExcludeHeaderFilterRegex.
+# Run through ./clang_check.sh: a bare `idf.py clang-check` passes pyclang's
+# own -checks and -header-filter, which override this file.
+HeaderFilterRegex: '/(main|components/(asic|stratum|connect|dns_server))/'

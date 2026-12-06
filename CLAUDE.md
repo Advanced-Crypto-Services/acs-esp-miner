@@ -20,7 +20,7 @@ Hardware-free (safe to run without asking):
 |------|---------|
 | Firmware build (also builds the web UI via `main/CMakeLists.txt`) | `idf.py build` |
 | Merged factory image | `idf.py build && ./merge_bin.sh ./esp-miner-merged.bin` |
-| Static analysis (clang-tidy, uses `.clang-tidy`) | `idf.py clang-check` |
+| Static analysis (clang-tidy with `.clang-tidy`; report in `warnings.txt`, ~550 warnings today) | `./clang_check.sh` |
 | Web UI install | `cd main/http_server/acs-os && npm ci` |
 | Web UI type check | `npm run typecheck` (in `acs-os/`) |
 | Web UI tests (Vitest) | `npm test` (in `acs-os/`) |
@@ -39,5 +39,6 @@ Needs a board attached (ask before running):
 ## Notes
 
 - `test/CMakeLists.txt` defaults `TEST_COMPONENTS` to `"bm1397 stratum"`; `bm1397` no longer exists, so pass the list explicitly.
+- Use `./clang_check.sh`, never a bare `idf.py clang-check`. Bare, pyclang passes its own `-checks` and `-header-filter`, which override `.clang-tidy`. It also needs clang compile commands, so the script configures `build/clang` with its own sdkconfig; `IDF_TOOLCHAIN=clang` on the main build would switch the root `sdkconfig` to clang.
 - CI sets `GITHUB_ACTIONS=true`, which makes `main/CMakeLists.txt` use the prebuilt `acs-os/dist` instead of running npm.
 - Commit `acs-os/package-lock.json` with any dependency change: CI uses `npm ci`.
