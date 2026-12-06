@@ -707,6 +707,9 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
             
             // Process the message based on register
             if (data_len == bytes_read - 6) {
+                // A handler that drops its payload clears this, so the display
+                // gets no CRC reply and does not report a save that did not happen.
+                bool bap_ack = true;
                 switch (buf[2]) {
                     case LVGL_REG_SETTINGS_HOSTNAME:
                     {
@@ -715,6 +718,7 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                         if (!bap_copy_string(hostname, sizeof(hostname), buf + 4, data_len)) {
                             ESP_LOGE("Serial BAP", "Dropped hostname for register 0x%02X: %u bytes, max %u",
                                      buf[2], (unsigned)data_len, (unsigned)(sizeof(hostname) - 1));
+                            bap_ack = false;
                             break;
                         }
                         ESP_LOGI("Serial BAP", "Hostname: %s", hostname);
@@ -728,6 +732,7 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                         if (!bap_copy_string(ssid, sizeof(ssid), buf + 4, data_len)) {
                             ESP_LOGE("Serial BAP", "Dropped ssid for register 0x%02X: %u bytes, max %u",
                                      buf[2], (unsigned)data_len, (unsigned)(sizeof(ssid) - 1));
+                            bap_ack = false;
                             break;
                         }
                         ESP_LOGI("Serial BAP", "SSID: %s", ssid);
@@ -741,6 +746,7 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                         if (!bap_copy_string(password, sizeof(password), buf + 4, data_len)) {
                             ESP_LOGE("Serial BAP", "Dropped password for register 0x%02X: %u bytes, max %u",
                                      buf[2], (unsigned)data_len, (unsigned)(sizeof(password) - 1));
+                            bap_ack = false;
                             break;
                         }
                         ESP_LOGI("Serial BAP", "Password: %s", password);
@@ -754,6 +760,7 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                         if (!bap_copy_string(url, sizeof(url), buf + 4, data_len)) {
                             ESP_LOGE("Serial BAP", "Dropped url for register 0x%02X: %u bytes, max %u",
                                      buf[2], (unsigned)data_len, (unsigned)(sizeof(url) - 1));
+                            bap_ack = false;
                             break;
                         }
                         ESP_LOGI("Serial BAP", "URL: %s", url);
@@ -772,6 +779,7 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                         if (!bap_copy_string(user, sizeof(user), buf + 4, data_len)) {
                             ESP_LOGE("Serial BAP", "Dropped user for register 0x%02X: %u bytes, max %u",
                                      buf[2], (unsigned)data_len, (unsigned)(sizeof(user) - 1));
+                            bap_ack = false;
                             break;
                         }
                         ESP_LOGI("Serial BAP", "User: %s", user);
@@ -785,6 +793,7 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                         if (!bap_copy_string(password, sizeof(password), buf + 4, data_len)) {
                             ESP_LOGE("Serial BAP", "Dropped password for register 0x%02X: %u bytes, max %u",
                                      buf[2], (unsigned)data_len, (unsigned)(sizeof(password) - 1));
+                            bap_ack = false;
                             break;
                         }
                         ESP_LOGI("Serial BAP", "Password: %s", password);
@@ -798,6 +807,7 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                         if (!bap_copy_string(url, sizeof(url), buf + 4, data_len)) {
                             ESP_LOGE("Serial BAP", "Dropped url for register 0x%02X: %u bytes, max %u",
                                      buf[2], (unsigned)data_len, (unsigned)(sizeof(url) - 1));
+                            bap_ack = false;
                             break;
                         }
                         ESP_LOGI("Serial BAP", "URL: %s", url);
@@ -816,6 +826,7 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                         if (!bap_copy_string(user, sizeof(user), buf + 4, data_len)) {
                             ESP_LOGE("Serial BAP", "Dropped user for register 0x%02X: %u bytes, max %u",
                                      buf[2], (unsigned)data_len, (unsigned)(sizeof(user) - 1));
+                            bap_ack = false;
                             break;
                         }
                         ESP_LOGI("Serial BAP", "User: %s", user);
@@ -829,6 +840,7 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                         if (!bap_copy_string(password, sizeof(password), buf + 4, data_len)) {
                             ESP_LOGE("Serial BAP", "Dropped password for register 0x%02X: %u bytes, max %u",
                                      buf[2], (unsigned)data_len, (unsigned)(sizeof(password) - 1));
+                            bap_ack = false;
                             break;
                         }
                         ESP_LOGI("Serial BAP", "Password: %s", password);
@@ -892,6 +904,7 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                     if (!bap_copy_string(preset, sizeof(preset), buf + 4, data_len)) {
                         ESP_LOGE("Serial BAP", "Dropped preset for register 0x%02X: %u bytes, max %u",
                                  buf[2], (unsigned)data_len, (unsigned)(sizeof(preset) - 1));
+                        bap_ack = false;
                         break;
                     }
                     ESP_LOGI("Serial BAP", "Preset: %s", preset);
@@ -922,6 +935,7 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                     if (!bap_copy_string(themeName, sizeof(themeName), buf + 4, data_len)) {
                         ESP_LOGE("Serial BAP", "Dropped themeName for register 0x%02X: %u bytes, max %u",
                                  buf[2], (unsigned)data_len, (unsigned)(sizeof(themeName) - 1));
+                        bap_ack = false;
                         break;
                     }
                     ESP_LOGI("Serial BAP", "Theme: %s", themeName);
@@ -933,7 +947,9 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                         ESP_LOGI("Serial BAP", "RAW HEX: %02X", buf[2]);
                         break;
                 }
-                SERIAL_send_BAP(crcBufferTX, 2, false);
+                if (bap_ack) {
+                    SERIAL_send_BAP(crcBufferTX, 2, false);
+                }
             }
             else {
                 ESP_LOGI("Serial BAP", "Received invalid length");           
