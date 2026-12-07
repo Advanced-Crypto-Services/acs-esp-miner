@@ -1,6 +1,30 @@
 @import "tailwindcss";
 @import "./assets/theme.css";
 
+/*
+ * App shell tokens: the dark theme of the ACS S21 Pro design system, used until the
+ * Bitaxe design system exists. Classes read them as bg-acs-panel, text-acs-ink, and so on.
+ * The rail breakpoint gives the rail: variant (1100px); Layout.tsx repeats it for matchMedia.
+ */
+@theme {
+  --breakpoint-rail: 68.75rem;
+
+  --color-acs-panel: #141414;
+  --color-acs-hairline: #262626;
+  --color-acs-surface-hover: #2a2a2a;
+  --color-acs-ink: #fafafa;
+  --color-acs-ink-soft: #d4d4d4;
+  --color-acs-ink-muted: #a3a3a3;
+  --color-acs-accent: #60a5fa;
+  --color-acs-accent-tint: rgb(96 165 250 / 0.12);
+  --color-acs-success: #4ade80;
+  --color-acs-success-soft: rgb(74 222 128 / 0.1);
+  --color-acs-warning: #fbbf24;
+  --color-acs-warning-soft: rgb(251 191 36 / 0.1);
+  --color-acs-danger: #f87171;
+  --color-acs-danger-soft: rgb(248 113 113 / 0.1);
+}
+
 :root {
   font-family: Inter, system-ui, Avenir, Helvetica, Arial, sans-serif;
   line-height: 1.5;
@@ -32,30 +56,6 @@ body {
   min-height: 100vh;
 }
 
-header {
-  display: flex;
-  justify-content: flex-end;
-  background-color: #673ab8;
-}
-
-header nav {
-  display: flex;
-}
-
-header a {
-  color: #fff;
-  padding: 0.75rem;
-  text-decoration: none;
-}
-
-header a.active {
-  background-color: #0005;
-}
-
-header a:hover {
-  background-color: #0008;
-}
-
 main {
   flex: auto;
   display: flex;
@@ -63,12 +63,6 @@ main {
   max-width: 1280px;
   margin: 0 auto;
   text-align: center;
-}
-
-@media (max-width: 639px) {
-  main {
-    margin: 2rem;
-  }
 }
 
 /* Remove the media query since we're controlling dark mode via theme now */

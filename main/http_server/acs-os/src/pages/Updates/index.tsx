@@ -209,7 +209,7 @@ export function UpdatesPage() {
   return (
     <Container>
       <PageHeading
-        title='Firmware & Web App Updates'
+        title='Firmware'
         subtitle='Keep your device up-to-date with the latest firmware and web interface.'
         link='https://help.advancedcryptoservices.com/en/articles/11519242-firmware-updates'
       />
@@ -309,10 +309,10 @@ export function UpdatesPage() {
                     ? updatePhase === "uploading"
                       ? "Installing..."
                       : updatePhase === "rebooting"
-                      ? "Device Rebooting..."
-                      : updatePhase === "polling"
-                      ? "Waiting for Device..."
-                      : "Installing..."
+                        ? "Device Rebooting..."
+                        : updatePhase === "polling"
+                          ? "Waiting for Device..."
+                          : "Installing..."
                     : "Install Firmware"}
                 </Button>
               </div>

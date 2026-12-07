@@ -66,7 +66,7 @@ const ChartContent = () => {
           <div className='flex flex-col xl:flex-row justify-between items-start xl:items-center gap-6 lg:gap-8'>
             <div className='flex-1'>
               <h1 className='text-3xl sm:text-4xl lg:text-5xl font-bold mb-3 sm:mb-4 leading-tight'>
-                Real-Time Mining Dashboard
+                Overview
               </h1>
               <p className='text-sm md:text-xl text-blue-100 max-w-2xl leading-relaxed'>
                 Monitor your mining performance with live data updates every 10 seconds or customize
@@ -95,9 +95,9 @@ const ChartContent = () => {
                     {loading
                       ? "Loading..."
                       : systemInfo?.autotune_preset
-                      ? systemInfo.autotune_preset.charAt(0).toUpperCase() +
-                        systemInfo.autotune_preset.slice(1)
-                      : "N/A"}
+                        ? systemInfo.autotune_preset.charAt(0).toUpperCase() +
+                          systemInfo.autotune_preset.slice(1)
+                        : "N/A"}
                   </span>
                 </div>
                 <div className='flex justify-between items-center'>
@@ -106,8 +106,8 @@ const ChartContent = () => {
                     {loading
                       ? "Loading..."
                       : systemInfo?.expectedHashrate
-                      ? `${(systemInfo.expectedHashrate / 1000).toFixed(2)} TH/s`
-                      : "N/A"}
+                        ? `${(systemInfo.expectedHashrate / 1000).toFixed(2)} TH/s`
+                        : "N/A"}
                   </span>
                 </div>
                 <div className='flex justify-between items-center'>
@@ -116,10 +116,10 @@ const ChartContent = () => {
                     {loading
                       ? "Loading..."
                       : systemInfo?.uptimeSeconds
-                      ? `${Math.floor(systemInfo.uptimeSeconds / 60)}m ${
-                          systemInfo.uptimeSeconds % 60
-                        }s`
-                      : "N/A"}
+                        ? `${Math.floor(systemInfo.uptimeSeconds / 60)}m ${
+                            systemInfo.uptimeSeconds % 60
+                          }s`
+                        : "N/A"}
                   </span>
                 </div>
               </div>
@@ -145,10 +145,10 @@ const ChartContent = () => {
                 {loading
                   ? "--"
                   : error
-                  ? "N/A"
-                  : systemInfo?.hashRate
-                  ? `${(systemInfo.hashRate / 1000).toFixed(2)} TH/s`
-                  : "--"}
+                    ? "N/A"
+                    : systemInfo?.hashRate
+                      ? `${(systemInfo.hashRate / 1000).toFixed(2)} TH/s`
+                      : "--"}
               </p>
               <p className='text-xs sm:text-sm text-gray-600 max-w-50 mx-auto leading-relaxed'>
                 Real-time hashrate produced by your miner.
@@ -187,10 +187,10 @@ const ChartContent = () => {
                 {loading
                   ? "--"
                   : error
-                  ? "N/A"
-                  : systemInfo?.bestDiff
-                  ? systemInfo.bestDiff.toLocaleString()
-                  : "--"}
+                    ? "N/A"
+                    : systemInfo?.bestDiff
+                      ? systemInfo.bestDiff.toLocaleString()
+                      : "--"}
               </p>
               <p className='text-xs sm:text-sm text-gray-600 max-w-50 mx-auto leading-relaxed'>
                 The highest difficulty share found by your miner.
