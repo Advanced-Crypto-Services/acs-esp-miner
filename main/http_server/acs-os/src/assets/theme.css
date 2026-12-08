@@ -46,7 +46,7 @@
   --ring: var(--primary-color);
 
   /* Typography */
-  --font-sans: "Inter, system-ui, sans-serif";
+  --font-sans: Inter, system-ui, sans-serif;
   --font-heading: var(--font-sans);
 
   /* Radius */
