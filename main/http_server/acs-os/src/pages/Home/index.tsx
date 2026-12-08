@@ -1,11 +1,5 @@
-import ChartContent from "./ChartContent";
-import { Welcome } from "../../components/Welcome";
+import { Overview } from "./Overview";
 
 export function HomePage() {
-  return (
-    <div>
-      <Welcome />
-      <ChartContent />
-    </div>
-  );
+  return <Overview />;
 }
