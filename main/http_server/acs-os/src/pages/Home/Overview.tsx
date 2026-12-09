@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { ChartCard } from "../../components/Chart/ChartCard";
 import {
   RETENTION_SECONDS,
@@ -81,23 +81,26 @@ function useHashrateHistory(info: SystemInfo | null): Reading[] {
     }
   }, []);
 
+  // Firmware that keeps history reports statsWindowSeconds. The backfill waits for that, and a
+  // failed fetch tries again on the next poll, so a miner that was briefly unreachable at page
+  // load still fills the chart.
+  const backfill = useRef<"idle" | "loading" | "done">("idle");
+  const keepsHistory = info?.statsWindowSeconds !== undefined;
   useEffect(() => {
-    let cancelled = false;
+    if (!keepsHistory || backfill.current !== "idle") return;
+    backfill.current = "loading";
     getStatistics()
       .then((json) => {
-        if (cancelled) return;
+        backfill.current = "done";
         const device = parseStatistics(json, Date.now());
         const cutoff = nowSeconds() - RETENTION_SECONDS;
         setHistory((prev) => mergeReadings(prev, device).filter((r) => r.time > cutoff));
       })
       .catch((error: unknown) => {
-        // Older firmware has no history endpoint; the chart then uses this browser's readings.
-        logger.info("Miner history is not available; using this browser's readings:", error);
+        backfill.current = "idle";
+        logger.info("Miner history is not available yet; will retry on the next poll:", error);
       });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  }, [info, keepsHistory]);
 
   // A failed poll keeps the same info object, so each reading is recorded once.
   useEffect(() => {

@@ -1,3 +1,4 @@
+import { ChevronDown } from "lucide-preact";
 import { useMemo } from "preact/hooks";
 import { Chart } from "./Chart";
 import {
@@ -73,7 +74,7 @@ export function ChartCard({
           ) : null}
         </div>
 
-        <label class='md:hidden'>
+        <label class='relative md:hidden'>
           <span class='sr-only'>Chart range</span>
           <select
             value={rangeKey}
@@ -81,7 +82,7 @@ export function ChartCard({
               const key = event.currentTarget.value;
               if (isRangeKey(key)) onRangeChange(key);
             }}
-            class='h-11 rounded-lg border border-acs-hairline bg-acs-panel px-3 text-[13px] text-acs-ink focus-visible:outline-2 focus-visible:outline-acs-accent'
+            class='h-11 appearance-none rounded-lg border border-acs-hairline bg-acs-panel pl-3 pr-9 text-[13px] text-acs-ink focus-visible:outline-2 focus-visible:outline-acs-accent'
           >
             {CHART_RANGES.map((option) => (
               <option key={option.key} value={option.key}>
@@ -89,6 +90,11 @@ export function ChartCard({
               </option>
             ))}
           </select>
+          {/* The native arrow sits at a browser-chosen spot; this one matches the left padding. */}
+          <ChevronDown
+            aria-hidden='true'
+            class='pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-acs-ink-muted'
+          />
         </label>
 
         <div

@@ -185,6 +185,7 @@ The JSON for 1,440 rows × 6 columns is about 100 KB. The handler streams it wit
 | 2026-12-08 | US-1, US-3, US-4, US-5 firmware and docs | `945626ba` | `idf.py build` passes, no new warnings. Route is handler 19 of 20; `/*` stays last. Board checks are in US-8. |
 | 2026-12-08 | US-6, US-7 web UI | `32a756bd` | Typecheck, lint, 46 Vitest tests pass. Bundle 304 KB (15 % of `www`). US-7 stays open: the 320 px / 768 px check in a browser is not done yet. |
 | 2026-12-08 | Found: `test/` app broken on staging | — | `components/asic` needs `CONFIG_GPIO_ASIC_RESET` from main's Kconfig. Fails for every `TEST_COMPONENTS`. CI does not build `test/`. Not fixed here. |
+| 2026-12-09 | US-7 browser review (mock history) | this commit | Footnote and 768 px buttons pass. Fixed: the backfill ran once at mount and never retried, so a miner unreachable at page load left the chart empty; it now waits for `statsWindowSeconds` and retries on each poll. Fixed: the 320 px menu arrow, now a drawn chevron. US-7 stays open until the full-range fill is seen after the fix. |
 
 ---
 
