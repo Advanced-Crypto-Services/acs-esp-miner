@@ -127,14 +127,18 @@ export function Overview() {
 
   return (
     <div class='flex max-w-6xl flex-col gap-3 pb-8 text-left text-acs-ink md:gap-4 rail:gap-5'>
-      <header class='flex flex-col gap-1'>
-        <h1 class='text-[27px] font-semibold leading-[1.1] tracking-[-0.035em] md:text-[32px]'>
-          Overview
-        </h1>
-        <p class='font-mono text-[11px] text-acs-ink-muted md:text-xs'>{subtitle}</p>
+      {/* On wide screens the status strip sits beside the title, so the charts start higher. */}
+      <header class='flex flex-col gap-3 md:gap-4 rail:gap-5 wide:flex-row wide:items-center wide:gap-6'>
+        <div class='flex shrink-0 flex-col gap-1'>
+          <h1 class='text-[27px] font-semibold leading-[1.1] tracking-[-0.035em] md:text-[32px]'>
+            Overview
+          </h1>
+          <p class='font-mono text-[11px] text-acs-ink-muted md:text-xs'>{subtitle}</p>
+        </div>
+        <div class='min-w-0 wide:flex-1'>
+          <StatusStrip info={info} failed={failed} />
+        </div>
       </header>
-
-      <StatusStrip info={info} failed={failed} />
       <Numbers info={info} />
       <ChartCard
         title='Hashrate'
@@ -200,14 +204,16 @@ function StatusStrip({ info, failed }: InfoProps & { failed: boolean }) {
     },
   ];
 
+  // From the rail breakpoint the strip is one line: the shares and pool facts never wrap, and the
+  // pool address truncates first. The Pool card below always shows the full address.
   return (
     <div
       role='status'
       class={`${CARD} flex flex-col gap-1 px-3.5 py-3 text-[13px] leading-[18px] md:gap-2 md:px-[18px] md:py-3.5 md:text-sm md:leading-5 rail:flex-row rail:items-center rail:gap-0`}
     >
-      <p class={`flex min-w-0 items-center gap-2 ${TEXT[lead]} rail:pr-[18px]`}>
+      <p class={`flex min-w-0 items-center gap-2 ${TEXT[lead]} rail:pr-3 wide:pr-[18px]`}>
         <span class={`size-2 shrink-0 rounded-full ${DOT[lead]}`} aria-hidden='true' />
-        <span class='min-w-0 truncate'>
+        <span class='min-w-0 truncate' title={pool.address ?? undefined}>
           {failed
             ? "No reply from the miner. Last pool "
             : mining
@@ -216,11 +222,11 @@ function StatusStrip({ info, failed }: InfoProps & { failed: boolean }) {
           <span class='font-mono'>{pool.address ?? "no pool set"}</span>
         </span>
       </p>
-      <ul class='flex flex-col gap-1 pl-4 text-acs-ink-soft md:flex-row md:flex-wrap md:divide-x md:divide-acs-hairline md:pl-0 rail:border-l rail:border-acs-hairline'>
+      <ul class='flex flex-col gap-1 pl-4 text-acs-ink-soft md:flex-row md:flex-wrap md:divide-x md:divide-acs-hairline md:pl-0 rail:shrink-0 rail:flex-nowrap rail:whitespace-nowrap rail:border-l rail:border-acs-hairline'>
         {items.map((item) => (
           <li
             key={item.text}
-            class={`md:px-3.5 md:first:pl-0 rail:px-[18px] rail:first:pl-[18px] ${item.tone ? TEXT[item.tone] : ""}`}
+            class={`md:px-3.5 md:first:pl-0 rail:px-3 rail:first:pl-3 wide:px-[18px] wide:first:pl-[18px] ${item.tone ? TEXT[item.tone] : ""}`}
           >
             {item.text}
           </li>
