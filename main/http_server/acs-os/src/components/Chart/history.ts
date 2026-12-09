@@ -2,8 +2,8 @@ import type { AreaData, Time, UTCTimestamp, WhitespaceData } from "lightweight-c
 import { logger } from "../../utils/logger";
 
 /**
- * The miner keeps no history, so the browser records each reading it receives and draws the
- * chart from that record. Times are Unix seconds.
+ * The browser records each reading it receives, and merges in the history the miner keeps
+ * (GET /api/system/statistics) when the page loads. Times are Unix seconds.
  */
 export interface Reading {
   time: number;
@@ -24,6 +24,8 @@ export const CHART_RANGES = [
   { key: "2h", label: "2 h", seconds: 2 * 60 * 60 },
   { key: "4h", label: "4 h", seconds: 4 * 60 * 60 },
   { key: "6h", label: "6 h", seconds: 6 * 60 * 60 },
+  { key: "12h", label: "12 h", seconds: 12 * 60 * 60 },
+  { key: "24h", label: "24 h", seconds: 24 * 60 * 60 },
 ] as const satisfies readonly ChartRange[];
 
 export type ChartRangeKey = (typeof CHART_RANGES)[number]["key"];
@@ -152,4 +154,59 @@ export function hideGaps(series: SeriesPoint[]): SeriesPoint[] {
       bottomColor: HIDDEN,
     };
   });
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+/**
+ * Converts a /api/system/statistics response into hashrate readings, oldest first. Row times are
+ * milliseconds since boot, so each one is placed relative to the response's currentTimestamp.
+ * A response it cannot read gives no readings; a row with a bad value is dropped.
+ */
+export function parseStatistics(json: unknown, nowMs: number): Reading[] {
+  if (!isRecord(json)) return [];
+  const { currentTimestamp, labels, statistics } = json;
+  if (!isFiniteNumber(currentTimestamp) || !Array.isArray(labels) || !Array.isArray(statistics)) {
+    return [];
+  }
+  const valueAt = labels.indexOf("hashRate");
+  const timeAt = labels.indexOf("timestamp");
+  if (valueAt < 0 || timeAt < 0) return [];
+
+  const bootMs = nowMs - currentTimestamp;
+  const readings: Reading[] = [];
+  for (const row of statistics) {
+    if (!Array.isArray(row)) continue;
+    const value: unknown = row[valueAt];
+    const sampledMs: unknown = row[timeAt];
+    if (!isFiniteNumber(value) || !isFiniteNumber(sampledMs) || sampledMs > currentTimestamp) {
+      continue;
+    }
+    readings.push({
+      time: Math.floor((bootMs + sampledMs) / 1000),
+      value: Math.round(value * 100) / 100,
+    });
+  }
+  return readings.sort((a, b) => a.time - b.time);
+}
+
+const minuteOf = (reading: Reading) => Math.floor(reading.time / 60);
+
+/**
+ * Merges the miner's history into the browser's. The miner samples once a minute, so a device
+ * reading replaces the browser readings in its minute. Browser readings in other minutes stay:
+ * they are finer than the device's, or older than its window.
+ */
+export function mergeReadings(browser: Reading[], device: Reading[]): Reading[] {
+  if (device.length === 0) return browser;
+  const deviceMinutes = new Set(device.map(minuteOf));
+  return [...device, ...browser.filter((reading) => !deviceMinutes.has(minuteOf(reading)))].sort(
+    (a, b) => a.time - b.time
+  );
 }

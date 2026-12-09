@@ -18,6 +18,8 @@ interface ChartCardProps {
   /** Drawn as a dashed line, such as the hashrate the chip should reach. */
   referenceValue?: number;
   referenceLabel?: string;
+  /** History the miner keeps, in seconds. Missing or 0 means only this browser records it. */
+  deviceWindowSeconds?: number;
 }
 
 const RANGE_BUTTON =
@@ -34,6 +36,7 @@ export function ChartCard({
   onRangeChange,
   referenceValue,
   referenceLabel,
+  deviceWindowSeconds,
 }: ChartCardProps) {
   const range = CHART_RANGES.find((option) => option.key === rangeKey) ?? CHART_RANGES[0];
   // history changes with every poll, so "now" moves forward with it.
@@ -124,8 +127,17 @@ export function ChartCard({
       </div>
 
       <p class='text-xs text-acs-ink-muted'>
-        This browser records the chart while Overview is open, and keeps the last{" "}
-        {RETENTION_SECONDS / 3600}&nbsp;hours.
+        {deviceWindowSeconds ? (
+          <>
+            This miner keeps the last {Math.round(deviceWindowSeconds / 3600)}&nbsp;hours. While
+            Overview is open, this browser adds a reading every 10&nbsp;seconds.
+          </>
+        ) : (
+          <>
+            This browser records the chart while Overview is open, and keeps the last{" "}
+            {RETENTION_SECONDS / 3600}&nbsp;hours.
+          </>
+        )}
       </p>
     </section>
   );

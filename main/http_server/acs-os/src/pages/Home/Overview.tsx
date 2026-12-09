@@ -5,12 +5,14 @@ import {
   RETENTION_SECONDS,
   appendReading,
   loadReadings,
+  mergeReadings,
   nowSeconds,
+  parseStatistics,
   saveReadings,
   type ChartRangeKey,
   type Reading,
 } from "../../components/Chart/history";
-import { getSystemInfo, type SystemInfo } from "../../utils/api";
+import { getStatistics, getSystemInfo, type SystemInfo } from "../../utils/api";
 import { formatUptime } from "../../utils/formatters";
 import { logger } from "../../utils/logger";
 import {
@@ -62,7 +64,10 @@ function useSystemInfo(): SystemInfoState {
   return state;
 }
 
-/** Records the hashrate from each poll, so the chart needs no polling of its own. */
+/**
+ * Records the hashrate from each poll, so the chart needs no polling of its own. On mount it also
+ * merges in the history the miner keeps, so a fresh browser shows the full range at once.
+ */
 function useHashrateHistory(info: SystemInfo | null): Reading[] {
   const [history, setHistory] = useState<Reading[]>(() =>
     loadReadings(HISTORY_KEY, nowSeconds(), RETENTION_SECONDS)
@@ -74,6 +79,24 @@ function useHashrateHistory(info: SystemInfo | null): Reading[] {
     } catch (error) {
       logger.warn("Failed to remove the old chart history:", error);
     }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    getStatistics()
+      .then((json) => {
+        if (cancelled) return;
+        const device = parseStatistics(json, Date.now());
+        const cutoff = nowSeconds() - RETENTION_SECONDS;
+        setHistory((prev) => mergeReadings(prev, device).filter((r) => r.time > cutoff));
+      })
+      .catch((error: unknown) => {
+        // Older firmware has no history endpoint; the chart then uses this browser's readings.
+        logger.info("Miner history is not available; using this browser's readings:", error);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // A failed poll keeps the same info object, so each reading is recorded once.
@@ -117,6 +140,7 @@ export function Overview() {
         onRangeChange={setRangeKey}
         referenceValue={info?.expectedHashrate || undefined}
         referenceLabel='Expected'
+        deviceWindowSeconds={info?.statsWindowSeconds}
       />
       <div class='grid gap-3 md:grid-cols-2'>
         <PoolCard info={info} />
