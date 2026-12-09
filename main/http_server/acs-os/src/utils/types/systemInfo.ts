@@ -11,6 +11,8 @@ export interface SystemInfo {
   stratumDiff: number;
   isUsingFallbackStratum: number;
   isPSRAMAvailable: number;
+  /** History the miner keeps for /api/system/statistics, in seconds. Absent on older firmware. */
+  statsWindowSeconds?: number;
   freeHeap: number;
   coreVoltage: number;
   coreVoltageActual: number;

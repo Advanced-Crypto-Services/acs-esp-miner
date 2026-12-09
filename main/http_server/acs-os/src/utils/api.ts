@@ -41,6 +41,18 @@ export async function getSystemInfo(): Promise<SystemInfo> {
 }
 
 /**
+ * Fetch the miner's recent history. Firmware older than the statistics endpoint answers with
+ * an error or a page that is not JSON; the caller treats either as "no history".
+ */
+export async function getStatistics(): Promise<unknown> {
+  const response = await fetch("/api/system/statistics?columns=hashRate");
+  if (!response.ok) {
+    throw new Error(`API error: ${response.status}`);
+  }
+  return response.json();
+}
+
+/**
  * Fetch miners data
  * Uses the actual system info API to get real miner data
  */
@@ -370,7 +382,7 @@ export interface WifiScanResponse {
 export async function scanWifiNetworks(): Promise<{
   success: boolean;
   networks: WifiNetwork[];
-  message?: string
+  message?: string;
 }> {
   try {
     const response = await fetch("/api/system/wifi/scan");
@@ -385,7 +397,7 @@ export async function scanWifiNetworks(): Promise<{
     return {
       success: true,
       networks: result.networks || [],
-      message: "WiFi networks scanned successfully"
+      message: "WiFi networks scanned successfully",
     };
   } catch (error) {
     logger.apiError("scan WiFi networks", error);
@@ -997,7 +1009,7 @@ export async function validateYouTubeChannel(url: string): Promise<{
     if (!apiKey) {
       return {
         isValid: false,
-        error: "YouTube API key not configured"
+        error: "YouTube API key not configured",
       };
     }
 
@@ -1020,7 +1032,7 @@ export async function validateYouTubeChannel(url: string): Promise<{
     if (!channelId && !username) {
       return {
         isValid: false,
-        error: "Could not extract channel information from URL"
+        error: "Could not extract channel information from URL",
       };
     }
 
@@ -1054,19 +1066,19 @@ export async function validateYouTubeChannel(url: string): Promise<{
           id: channel.id,
           title: channel.snippet.title,
           subscriberCount: channel.statistics?.subscriberCount,
-        }
+        },
       };
     } else {
       return {
         isValid: false,
-        error: "Channel not found"
+        error: "Channel not found",
       };
     }
   } catch (error) {
     logger.apiError("YouTube validation", error);
     return {
       isValid: false,
-      error: error instanceof Error ? error.message : "Failed to validate YouTube channel"
+      error: error instanceof Error ? error.message : "Failed to validate YouTube channel",
     };
   }
 }
@@ -1084,7 +1096,7 @@ export async function getUploadsPlaylistId(channelId: string): Promise<{
   try {
     // Check cache first (only in browser environment)
     const cacheKey = `youtube_uploads_${channelId}`;
-    if (typeof window !== 'undefined' && window.localStorage) {
+    if (typeof window !== "undefined" && window.localStorage) {
       const cached = window.localStorage.getItem(cacheKey);
       if (cached) {
         return { success: true, playlistId: cached };
@@ -1111,7 +1123,7 @@ export async function getUploadsPlaylistId(channelId: string): Promise<{
       const uploadsPlaylistId = data.items[0].contentDetails.relatedPlaylists.uploads;
 
       // Cache the playlist ID permanently
-      if (typeof window !== 'undefined' && window.localStorage) {
+      if (typeof window !== "undefined" && window.localStorage) {
         window.localStorage.setItem(cacheKey, uploadsPlaylistId);
       }
 
@@ -1123,7 +1135,7 @@ export async function getUploadsPlaylistId(channelId: string): Promise<{
     logger.apiError("get uploads playlist ID", error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : "Failed to get uploads playlist ID"
+      error: error instanceof Error ? error.message : "Failed to get uploads playlist ID",
     };
   }
 }
@@ -1162,13 +1174,14 @@ export async function fetchLatestVideos(uploadsPlaylistId: string): Promise<{
 
     const data = await response.json();
     if (data.items && data.items.length > 0) {
-            const videos = data.items.map((item: any) => {
+      const videos = data.items.map((item: any) => {
         return {
           title: item.snippet.title,
           publishedAt: item.snippet.publishedAt,
           relativeTime: formatRelativeTime(item.snippet.publishedAt),
           videoId: item.snippet.resourceId.videoId,
-          thumbnailUrl: item.snippet.thumbnails?.medium?.url || item.snippet.thumbnails?.default?.url || "",
+          thumbnailUrl:
+            item.snippet.thumbnails?.medium?.url || item.snippet.thumbnails?.default?.url || "",
         };
       });
 
@@ -1180,7 +1193,7 @@ export async function fetchLatestVideos(uploadsPlaylistId: string): Promise<{
     logger.apiError("fetch latest videos", error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : "Failed to fetch latest videos"
+      error: error instanceof Error ? error.message : "Failed to fetch latest videos",
     };
   }
 }
@@ -1208,7 +1221,7 @@ export async function fetchYouTubeStats(channelId: string): Promise<{
     if (!apiKey) {
       return {
         success: false,
-        error: "YouTube API key not configured"
+        error: "YouTube API key not configured",
       };
     }
 
@@ -1236,19 +1249,19 @@ export async function fetchYouTubeStats(channelId: string): Promise<{
           title: channel.snippet.title,
           description: channel.snippet.description,
           thumbnailUrl: channel.snippet.thumbnails?.default?.url || "",
-        }
+        },
       };
     } else {
       return {
         success: false,
-        error: "Channel not found"
+        error: "Channel not found",
       };
     }
   } catch (error) {
     logger.apiError("fetch YouTube stats", error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : "Failed to fetch YouTube stats"
+      error: error instanceof Error ? error.message : "Failed to fetch YouTube stats",
     };
   }
 }
@@ -1287,7 +1300,7 @@ export async function postYouTubeStatsToESP(data: {
     logger.apiError("post YouTube stats to ESP", error);
     return {
       success: false,
-      message: error instanceof Error ? error.message : "Failed to post stats to ESP"
+      message: error instanceof Error ? error.message : "Failed to post stats to ESP",
     };
   }
 }

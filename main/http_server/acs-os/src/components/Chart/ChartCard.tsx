@@ -1,3 +1,4 @@
+import { ChevronDown } from "lucide-preact";
 import { useMemo } from "preact/hooks";
 import { Chart } from "./Chart";
 import {
@@ -18,6 +19,8 @@ interface ChartCardProps {
   /** Drawn as a dashed line, such as the hashrate the chip should reach. */
   referenceValue?: number;
   referenceLabel?: string;
+  /** History the miner keeps, in seconds. Missing or 0 means only this browser records it. */
+  deviceWindowSeconds?: number;
 }
 
 const RANGE_BUTTON =
@@ -34,6 +37,7 @@ export function ChartCard({
   onRangeChange,
   referenceValue,
   referenceLabel,
+  deviceWindowSeconds,
 }: ChartCardProps) {
   const range = CHART_RANGES.find((option) => option.key === rangeKey) ?? CHART_RANGES[0];
   // history changes with every poll, so "now" moves forward with it.
@@ -70,7 +74,7 @@ export function ChartCard({
           ) : null}
         </div>
 
-        <label class='md:hidden'>
+        <label class='relative md:hidden'>
           <span class='sr-only'>Chart range</span>
           <select
             value={rangeKey}
@@ -78,7 +82,7 @@ export function ChartCard({
               const key = event.currentTarget.value;
               if (isRangeKey(key)) onRangeChange(key);
             }}
-            class='h-11 rounded-lg border border-acs-hairline bg-acs-panel px-3 text-[13px] text-acs-ink focus-visible:outline-2 focus-visible:outline-acs-accent'
+            class='h-11 appearance-none rounded-lg border border-acs-hairline bg-acs-panel pl-3 pr-9 text-[13px] text-acs-ink focus-visible:outline-2 focus-visible:outline-acs-accent'
           >
             {CHART_RANGES.map((option) => (
               <option key={option.key} value={option.key}>
@@ -86,6 +90,11 @@ export function ChartCard({
               </option>
             ))}
           </select>
+          {/* The native arrow sits at a browser-chosen spot; this one matches the left padding. */}
+          <ChevronDown
+            aria-hidden='true'
+            class='pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-acs-ink-muted'
+          />
         </label>
 
         <div
@@ -124,8 +133,17 @@ export function ChartCard({
       </div>
 
       <p class='text-xs text-acs-ink-muted'>
-        This browser records the chart while Overview is open, and keeps the last{" "}
-        {RETENTION_SECONDS / 3600}&nbsp;hours.
+        {deviceWindowSeconds ? (
+          <>
+            This miner keeps the last {Math.round(deviceWindowSeconds / 3600)}&nbsp;hours. While
+            Overview is open, this browser adds a reading every 10&nbsp;seconds.
+          </>
+        ) : (
+          <>
+            This browser records the chart while Overview is open, and keeps the last{" "}
+            {RETENTION_SECONDS / 3600}&nbsp;hours.
+          </>
+        )}
       </p>
     </section>
   );

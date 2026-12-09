@@ -39,6 +39,8 @@ Get comprehensive system information including mining stats, hardware info, and 
 - `coreVoltage`: Target core voltage in millivolts
 - `asicCount`: Number of ASIC chips
 - `smallCoreCount`: Number of small cores per ASIC
+- `isPSRAMAvailable`: `1` when the board has working PSRAM, else `0`
+- `statsWindowSeconds`: How much history `/api/system/statistics` can hold, in seconds. `86400` (24 h) with PSRAM, `7200` (2 h) without, `0` when history is off
 
 **Response Example:**
 ```json
@@ -87,9 +89,47 @@ Get comprehensive system information including mining stats, hardware info, and 
   "fanrpm": 3000,
   "autotune": 1,
   "autotune_preset": "balance",
-  "serialnumber": "ACS240001"
+  "serialnumber": "ACS240001",
+  "isPSRAMAvailable": 1,
+  "statsWindowSeconds": 86400
 }
 ```
+
+#### GET `/api/system/statistics`
+Get the miner's recent history: one row per minute since boot, oldest first. The firmware keeps 24 hours with PSRAM and 2 hours without (see `statsWindowSeconds`). History lives in RAM, so a reboot clears it. The first row arrives 60 seconds after boot.
+
+**Query Parameters:**
+- `columns` (optional): A comma-separated list of column names, for example `?columns=hashRate,temp`. The response then holds only those columns, plus `timestamp`. The firmware ignores unknown names. Without `columns`, the response holds every column.
+
+**Columns** (always in this order):
+
+| Name | Unit | Meaning |
+|------|------|---------|
+| `hashRate` | GH/s | Hashrate, as in `/api/system/info` |
+| `temp` | °C | Average ASIC temperature |
+| `vrTemp` | °C | Voltage regulator temperature |
+| `power` | W | Power use |
+| `fanrpm` | RPM | Fan speed |
+| `timestamp` | ms since boot | When the firmware took the sample. Always the last column |
+
+A value that the sensor could not read is `null`.
+
+**Response Example:**
+```json
+{
+  "currentTimestamp": 5400000,
+  "labels": ["hashRate", "temp", "vrTemp", "power", "fanrpm", "timestamp"],
+  "statistics": [
+    [1021.40, 58.2, 61.0, 18.90, 4320, 60000],
+    [1018.70, 58.4, 61.2, 18.90, 4335, 120000]
+  ]
+}
+```
+
+- `currentTimestamp`: Milliseconds since boot when the miner answered. To get the wall-clock time of a row, use `Date.now() - currentTimestamp + row timestamp`.
+- An empty history returns `"statistics": []`.
+- The response is sent in chunks. 24 hours of rows is about 60 KB.
+- The path and shape follow bitaxeorg/ESP-Miner. Our column names match the keys in `/api/system/info`.
 
 ### System Configuration
 

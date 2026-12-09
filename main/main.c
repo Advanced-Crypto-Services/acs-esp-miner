@@ -23,6 +23,7 @@
 #include "theme_api.h"
 #include "dataBase.h"
 #include "power_management_task.h"
+#include "statistics_task.h"
 
 static GlobalState GLOBAL_STATE = {
     .extranonce_str = NULL, 
@@ -94,6 +95,7 @@ void app_main(void)
     
     xTaskCreate(SYSTEM_task, "SYSTEM_task", 4096, (void *) &GLOBAL_STATE, 3, NULL);
     xTaskCreate(POWER_MANAGEMENT_task, "power management", 8192, (void *) &GLOBAL_STATE, 10, NULL);
+    statistics_start(&GLOBAL_STATE);
 
     //start the API for AxeOS
     start_rest_server((void *) &GLOBAL_STATE);
