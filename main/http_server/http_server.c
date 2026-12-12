@@ -896,6 +896,105 @@ static esp_err_t GET_system_statistics(httpd_req_t * req)
     return err;
 }
 
+// Add one saved hour to the chunk as `"name":{...}` or `"name":null`, and send the chunk when it fills.
+static esp_err_t send_saved_statistics(httpd_req_t * req, char * chunk, int * len, const char * name,
+                                       const statistics_saved_t * saved)
+{
+    if (saved == NULL) {
+        *len += snprintf(chunk + *len, STATISTICS_CHUNK_SIZE - *len, "\"%s\":null", name);
+        return ESP_OK;
+    }
+
+    // The reason comes from a file. Pass letters only, so the text cannot break the JSON.
+    char reason[STATISTICS_STORE_REASON_LEN] = "";
+    for (size_t i = 0; i + 1 < sizeof(reason) && saved->info.reason[i] != '\0'; i++) {
+        const char c = saved->info.reason[i];
+        reason[i] = (c >= 'a' && c <= 'z') ? c : '_';
+        reason[i + 1] = '\0';
+    }
+
+    *len += snprintf(chunk + *len, STATISTICS_CHUNK_SIZE - *len, "\"%s\":{\"reason\":\"%s\",\"savedUptimeSeconds\":%" PRIu32 ",\"savedAt\":",
+                     name, reason, saved->info.saved_uptime_s);
+    if (saved->info.saved_unix_s > 0) {
+        *len += snprintf(chunk + *len, STATISTICS_CHUNK_SIZE - *len, "%" PRId64, saved->info.saved_unix_s);
+    } else {
+        *len += snprintf(chunk + *len, STATISTICS_CHUNK_SIZE - *len, "null");
+    }
+    *len += snprintf(chunk + *len, STATISTICS_CHUNK_SIZE - *len, ",\"statistics\":[");
+
+    esp_err_t err = ESP_OK;
+    for (uint32_t i = 0; i < saved->info.row_count && err == ESP_OK; i++) {
+        if (*len + STATISTICS_ROW_MAX > STATISTICS_CHUNK_SIZE) {
+            err = httpd_resp_send_chunk(req, chunk, *len);
+            *len = 0;
+        }
+        if (i > 0) {
+            chunk[(*len)++] = ',';
+        }
+        *len += statistics_format_row(&saved->rows[i], STATISTICS_ALL_COLUMNS, chunk + *len, STATISTICS_CHUNK_SIZE - *len);
+    }
+    if (err == ESP_OK) {
+        *len += snprintf(chunk + *len, STATISTICS_CHUNK_SIZE - *len, "]}");
+    }
+    return err;
+}
+
+/*
+ * GET /api/system/statistics/previous
+ * The last hour of history that the miner saved to flash: from the session before this one, and from
+ * before the most recent overheat stop. See docs/plans/statistics-history.spec.md.
+ */
+static esp_err_t GET_system_statistics_previous(httpd_req_t * req)
+{
+    if (is_network_allowed(req) != ESP_OK) {
+        return httpd_resp_send_err(req, HTTPD_401_UNAUTHORIZED, "Unauthorized");
+    }
+
+    httpd_resp_set_type(req, "application/json");
+    if (set_cors_headers(req) != ESP_OK) {
+        httpd_resp_send_500(req);
+        return ESP_OK;
+    }
+
+    char * chunk = malloc(STATISTICS_CHUNK_SIZE);
+    statistics_saved_t * saved = malloc(sizeof(*saved));
+    if (chunk == NULL || saved == NULL) {
+        free(chunk);
+        free(saved);
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
+    }
+
+    int len = snprintf(chunk, STATISTICS_CHUNK_SIZE, "{\"labels\":");
+    len += statistics_format_labels(STATISTICS_ALL_COLUMNS, chunk + len, STATISTICS_CHUNK_SIZE - len);
+    chunk[len++] = ',';
+
+    esp_err_t err = send_saved_statistics(req, chunk, &len, "previous", statistics_previous(saved) ? saved : NULL);
+    if (err == ESP_OK) {
+        if (len + STATISTICS_ROW_MAX > STATISTICS_CHUNK_SIZE) {
+            err = httpd_resp_send_chunk(req, chunk, len);
+            len = 0;
+        }
+        chunk[len++] = ',';
+    }
+    if (err == ESP_OK) {
+        err = send_saved_statistics(req, chunk, &len, "lastOverheat", statistics_last_overheat(saved) ? saved : NULL);
+    }
+    if (err == ESP_OK) {
+        chunk[len++] = '}';
+        err = httpd_resp_send_chunk(req, chunk, len);
+    }
+    if (err == ESP_OK) {
+        err = httpd_resp_send_chunk(req, NULL, 0);
+    }
+    free(saved);
+    free(chunk);
+
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "Saved statistics response failed: %s", esp_err_to_name(err));
+    }
+    return err;
+}
+
 esp_err_t POST_WWW_update(httpd_req_t * req)
 {
     if (is_network_allowed(req) != ESP_OK) {
@@ -1416,7 +1515,7 @@ esp_err_t start_rest_server(void * pvParameters)
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.uri_match_fn = httpd_uri_match_wildcard;
     config.max_open_sockets = 10;
-    config.max_uri_handlers = 20;
+    config.max_uri_handlers = 21;
 
     ESP_LOGI(TAG, "Starting HTTP Server");
     REST_CHECK(httpd_start(&server, &config) == ESP_OK, "Start server failed", err_start);
@@ -1548,9 +1647,20 @@ esp_err_t start_rest_server(void * pvParameters)
         .handler = GET_system_statistics,
         .user_ctx = rest_context
     };
-    // This is handler 19 of max_uri_handlers (20); the "/*" route below must still fit.
+    // This is handler 19 of max_uri_handlers (21); the "/*" route below must still fit.
     if (httpd_register_uri_handler(server, &system_statistics_get_uri) != ESP_OK) {
         ESP_LOGE(TAG, "Could not register /api/system/statistics");
+    }
+
+    httpd_uri_t system_statistics_previous_get_uri = {
+        .uri = "/api/system/statistics/previous",
+        .method = HTTP_GET,
+        .handler = GET_system_statistics_previous,
+        .user_ctx = rest_context
+    };
+    // Handler 20 of 21.
+    if (httpd_register_uri_handler(server, &system_statistics_previous_get_uri) != ESP_OK) {
+        ESP_LOGE(TAG, "Could not register /api/system/statistics/previous");
     }
 
 

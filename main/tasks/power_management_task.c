@@ -16,6 +16,7 @@
 #include "esp_timer.h"
 #include "lvglDisplayBAP.h"
 #include "dataBase.h"
+#include "statistics_task.h"
 #include "driver/gpio.h"
 #include "common.h"
 #include "system.h"
@@ -496,6 +497,9 @@ static void handle_hard_overheat_recovery(GlobalState * GLOBAL_STATE, const char
     nvs_config_set_u16(NVS_CONFIG_FAN_SPEED, 100);
     nvs_config_set_u16(NVS_CONFIG_AUTO_FAN_SPEED, 0);
     nvs_config_set_u16(NVS_CONFIG_OVERHEAT_MODE, 1);
+
+    // The ASIC power is off and the safe values are stored. Now keep the last hour of history for support.
+    statistics_save_last_hour(STATISTICS_SAVE_OVERHEAT);
     
     // Log the hard overheat event with counter information
     char enhanced_log_data[256];
@@ -555,6 +559,9 @@ static void handle_overheat_recovery(GlobalState * GLOBAL_STATE, const char* dev
     nvs_config_set_u16(NVS_CONFIG_FAN_SPEED, 100);
     nvs_config_set_u16(NVS_CONFIG_AUTO_FAN_SPEED, 0);
     nvs_config_set_u16(NVS_CONFIG_OVERHEAT_MODE, 1);
+
+    // The ASIC power is off and the safe values are stored. Now keep the last hour of history for support.
+    statistics_save_last_hour(STATISTICS_SAVE_OVERHEAT);
     
     // Log the overheat event with counter information
     char enhanced_log_data[256];
