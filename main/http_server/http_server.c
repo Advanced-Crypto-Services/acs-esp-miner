@@ -43,6 +43,10 @@ static const char * TAG = "http_server";
 static const char * CORS_TAG = "CORS";
 
 #include "tasks/power_management_task.h"
+#include "statistics_task.h"
+#include "statistics_format.h"
+#include "esp_psram.h"
+#include <inttypes.h>
 
 static GlobalState * GLOBAL_STATE;
 static httpd_handle_t server = NULL;
@@ -797,6 +801,8 @@ static esp_err_t GET_system_info(httpd_req_t * req)
     nvs_string_buffer[MAX_NVS_STRING_SIZE - 1] = '\0';
     free((char*)serial_temp);
     cJSON_AddStringToObject(root, "serialnumber", nvs_string_buffer);
+    cJSON_AddNumberToObject(root, "isPSRAMAvailable", esp_psram_is_initialized() ? 1 : 0);
+    cJSON_AddNumberToObject(root, "statsWindowSeconds", statistics_window_seconds());
 
     // Use pre-allocated buffer for JSON response
     char* sys_info = cJSON_PrintUnformatted(root);
@@ -817,6 +823,77 @@ static esp_err_t GET_system_info(httpd_req_t * req)
     
     cJSON_Delete(root);
     return ESP_OK;
+}
+
+#define STATISTICS_CHUNK_SIZE 1024
+#define STATISTICS_ROW_MAX 128 // longest row text, with room to spare
+#define STATISTICS_QUERY_MAX 160
+
+/*
+ * GET /api/system/statistics[?columns=hashRate,temp]
+ * Shape follows bitaxeorg/ESP-Miner (PR #898, GPL-3.0). See docs/plans/statistics-history.spec.md.
+ * Streams rows in chunks: 24 h of rows is about 60 KB of JSON, too big to build in one piece.
+ */
+static esp_err_t GET_system_statistics(httpd_req_t * req)
+{
+    if (is_network_allowed(req) != ESP_OK) {
+        return httpd_resp_send_err(req, HTTPD_401_UNAUTHORIZED, "Unauthorized");
+    }
+
+    httpd_resp_set_type(req, "application/json");
+    if (set_cors_headers(req) != ESP_OK) {
+        httpd_resp_send_500(req);
+        return ESP_OK;
+    }
+
+    unsigned columns = STATISTICS_ALL_COLUMNS;
+    char query[STATISTICS_QUERY_MAX];
+    char value[STATISTICS_QUERY_MAX];
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
+        httpd_query_key_value(query, "columns", value, sizeof(value)) == ESP_OK) {
+        columns = statistics_parse_columns(value);
+    }
+
+    char * chunk = malloc(STATISTICS_CHUNK_SIZE);
+    if (chunk == NULL) {
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
+    }
+
+    // Take the snapshot before the clock, so no row is newer than currentTimestamp.
+    statistics_row_t * rows = NULL;
+    size_t count = statistics_snapshot(&rows);
+    uint64_t now_ms = (uint64_t) (esp_timer_get_time() / 1000);
+
+    esp_err_t err = ESP_OK;
+    int len = snprintf(chunk, STATISTICS_CHUNK_SIZE, "{\"currentTimestamp\":%" PRIu64 ",\"labels\":", now_ms);
+    len += statistics_format_labels(columns, chunk + len, STATISTICS_CHUNK_SIZE - len);
+    len += snprintf(chunk + len, STATISTICS_CHUNK_SIZE - len, ",\"statistics\":[");
+
+    for (size_t i = 0; i < count && err == ESP_OK; i++) {
+        if (len + STATISTICS_ROW_MAX > STATISTICS_CHUNK_SIZE) {
+            err = httpd_resp_send_chunk(req, chunk, len);
+            len = 0;
+        }
+        if (i > 0) {
+            chunk[len++] = ',';
+        }
+        len += statistics_format_row(&rows[i], columns, chunk + len, STATISTICS_CHUNK_SIZE - len);
+    }
+    free(rows);
+
+    if (err == ESP_OK) {
+        len += snprintf(chunk + len, STATISTICS_CHUNK_SIZE - len, "]}");
+        err = httpd_resp_send_chunk(req, chunk, len);
+    }
+    if (err == ESP_OK) {
+        err = httpd_resp_send_chunk(req, NULL, 0);
+    }
+    free(chunk);
+
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "Statistics response failed: %s", esp_err_to_name(err));
+    }
+    return err;
 }
 
 esp_err_t POST_WWW_update(httpd_req_t * req)
@@ -1464,6 +1541,17 @@ esp_err_t start_rest_server(void * pvParameters)
         .is_websocket = true
     };
     httpd_register_uri_handler(server, &ws);
+
+    httpd_uri_t system_statistics_get_uri = {
+        .uri = "/api/system/statistics",
+        .method = HTTP_GET,
+        .handler = GET_system_statistics,
+        .user_ctx = rest_context
+    };
+    // This is handler 19 of max_uri_handlers (20); the "/*" route below must still fit.
+    if (httpd_register_uri_handler(server, &system_statistics_get_uri) != ESP_OK) {
+        ESP_LOGE(TAG, "Could not register /api/system/statistics");
+    }
 
 
     if (enter_recovery) {

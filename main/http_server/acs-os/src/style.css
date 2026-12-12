@@ -5,9 +5,12 @@
  * App shell tokens: the dark theme of the ACS S21 Pro design system, used until the
  * Bitaxe design system exists. Classes read them as bg-acs-panel, text-acs-ink, and so on.
  * The rail breakpoint gives the rail: variant (1100px); Layout.tsx repeats it for matchMedia.
+ * The wide breakpoint (1400px) is where the Overview status strip fits beside the page title:
+ * the strip needs about 830px, the title 220px, and the rail and padding take 270px.
  */
 @theme {
   --breakpoint-rail: 68.75rem;
+  --breakpoint-wide: 87.5rem;
 
   --color-acs-panel: #141414;
   --color-acs-hairline: #262626;

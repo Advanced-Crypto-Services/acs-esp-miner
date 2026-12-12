@@ -29,6 +29,7 @@ SRCS
     "./tasks/asic_task.c"
     "./tasks/asic_result_task.c"
     "./tasks/power_management_task.c"
+    "./tasks/statistics_task.c"
 
 INCLUDE_DIRS
     "."
@@ -55,6 +56,7 @@ PRIV_REQUIRES
     "json"
     "nvs_flash"
     "spiffs"
+    "statistics"
     "vfs"
     "esp_driver_i2c"
     "esp_http_client"
