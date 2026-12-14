@@ -18,6 +18,7 @@
 #include "adc.h"
 #include "nvs_device.h"
 #include "self_test.h"
+#include "factory_reset.h"
 #include "lvglDisplayBAP.h"
 #include "serial.h"
 #include "theme_api.h"
@@ -54,6 +55,9 @@ void app_main(void)
         ESP_LOGE(TAG, "Failed to init NVS");
         return;
     }
+
+    // Keep a copy of the factory identity, and repair it if a reset was cut short
+    factory_reset_boot_check();
 
     //parse the NVS config into GLOBAL_STATE
     if (NVSDevice_parse_config(&GLOBAL_STATE) != ESP_OK) {

@@ -36,6 +36,7 @@
 #include "lwip/sys.h"
 #include <pthread.h>
 #include "lvglDisplayBAP.h"
+#include "factory_reset.h"
 #include "connect.h"
 #include "esp_wifi_types.h"
 
@@ -649,6 +650,50 @@ static esp_err_t POST_restart(httpd_req_t * req)
     esp_restart();
 
     // This return statement will never be reached, but it's good practice to include it
+    return ESP_OK;
+}
+
+/*
+ * POST /api/system/factory-reset  body: {"confirm":"factory-reset"}
+ * Clears all owner settings (Wi-Fi, pools, address, hostname, stats), keeps
+ * the factory identity, tells the display to wipe itself, then restarts.
+ * The unit comes back in first-start setup with its setup hotspot on.
+ */
+static esp_err_t POST_factory_reset(httpd_req_t * req)
+{
+    if (is_network_allowed(req) != ESP_OK) {
+        dataBase_log_event("system", "warning", "Unauthorized factory reset attempt", NULL);
+        return httpd_resp_send_err(req, HTTPD_401_UNAUTHORIZED, "Unauthorized");
+    }
+    if (set_cors_headers(req) != ESP_OK) {
+        httpd_resp_send_500(req);
+        return ESP_OK;
+    }
+
+    // Require an explicit confirm field so a stray POST cannot wipe a unit.
+    char body[64] = {0};
+    int len = req->content_len < (int)sizeof(body) - 1 ? req->content_len : (int)sizeof(body) - 1;
+    int got = len > 0 ? httpd_req_recv(req, body, len) : 0;
+    cJSON * root = got > 0 ? cJSON_Parse(body) : NULL;
+    cJSON * confirm = root ? cJSON_GetObjectItem(root, "confirm") : NULL;
+    bool confirmed = cJSON_IsString(confirm) && strcmp(confirm->valuestring, "factory-reset") == 0;
+    cJSON_Delete(root);
+    if (!confirmed) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Send {\"confirm\":\"factory-reset\"}");
+    }
+
+    if (factory_reset_clear_settings() != ESP_OK) {
+        httpd_resp_send_500(req);
+        return ESP_OK;
+    }
+    dataBase_log_event("system", "warning", "Factory reset via API", NULL);
+
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_sendstr(req, "{\"status\":\"success\",\"message\":\"Settings cleared. The device will restart into setup.\"}");
+
+    lvglSendFactoryResetBAP();
+    vTaskDelay(1000 / portTICK_PERIOD_MS);
+    esp_restart();
     return ESP_OK;
 }
 
@@ -1456,6 +1501,14 @@ esp_err_t start_rest_server(void * pvParameters)
     };
     httpd_register_uri_handler(server, &system_restart_options_uri);
 
+    httpd_uri_t system_factory_reset_uri = {
+        .uri = "/api/system/factory-reset",
+        .method = HTTP_POST,
+        .handler = POST_factory_reset,
+        .user_ctx = rest_context
+    };
+    httpd_register_uri_handler(server, &system_factory_reset_uri);
+
     httpd_uri_t update_system_settings_uri = {
         .uri = "/api/system", 
         .method = HTTP_PATCH, 
@@ -1548,7 +1601,7 @@ esp_err_t start_rest_server(void * pvParameters)
         .handler = GET_system_statistics,
         .user_ctx = rest_context
     };
-    // This is handler 19 of max_uri_handlers (20); the "/*" route below must still fit.
+    // 17 routes are registered in all (incl. "/*" below); keep max_uri_handlers (20) above that.
     if (httpd_register_uri_handler(server, &system_statistics_get_uri) != ESP_OK) {
         ESP_LOGE(TAG, "Could not register /api/system/statistics");
     }

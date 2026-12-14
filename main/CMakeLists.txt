@@ -7,6 +7,7 @@ SRCS
     "INA260.c"
     "main.c"
     "nvs_config.c"
+    "factory_reset.c"
     "display.c"
     "screen.c"
     "input.c"
