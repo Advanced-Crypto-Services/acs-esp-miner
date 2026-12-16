@@ -37,6 +37,8 @@ export interface SystemInfo {
   stratumPassword?: string;
   fallbackStratumPassword?: string;
   version: string;
+  /** Factory serial number from NVS. Empty when the factory config did not set one. */
+  serialnumber?: string;
   idfVersion: string;
   boardVersion: string;
   runningPartition: string;
