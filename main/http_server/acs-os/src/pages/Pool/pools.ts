@@ -15,6 +15,8 @@
  * config-*.cvs), in one release.
  */
 
+import { addressMessage, checkAddress } from "../../utils/addressCheck";
+
 export type BitcoinNetwork = "mainnet" | "testnet4";
 export type AcsEnv = "staging" | "production";
 
@@ -27,6 +29,8 @@ export interface PoolPreset {
   network: BitcoinNetwork;
   /** Dashboard for one address; `{address}` is replaced. */
   dashboardUrl?: string;
+  /** Name of the dashboard site in the link text. */
+  dashboardName?: string;
   /** One line under the address field. */
   note?: string;
 }
@@ -54,6 +58,7 @@ export function acsPoolFor(env: AcsEnv): PoolPreset {
       label: "ACS Solo Pool (testnet4 staging)",
       network: "testnet4",
       dashboardUrl: "https://pool-testnet.advancedcryptoservices.com/{address}",
+      dashboardName: "ACS Solo Pool (staging)",
       note: TESTNET_NOTE,
     };
   }
@@ -64,6 +69,7 @@ export function acsPoolFor(env: AcsEnv): PoolPreset {
     label: test ? "ACS Solo Pool (testnet4 test)" : "ACS Solo Pool",
     network: PRODUCTION_NETWORK,
     dashboardUrl: "https://pool.advancedcryptoservices.com/{address}",
+    dashboardName: "ACS Solo Pool",
     note: test ? TESTNET_NOTE : MAINNET_NOTE,
   };
 }
@@ -75,8 +81,22 @@ export const ACS_SOLO_POOL: PoolPreset = acsPoolFor(ACS_ENV);
 
 export const POOL_PRESETS: PoolPreset[] = [
   ACS_SOLO_POOL,
-  { url: "public-pool.io", port: 21496, label: "public-pool.io", network: "mainnet" },
-  { url: "solo.ckpool.org", port: 3333, label: "solo.ckpool.org", network: "mainnet" },
+  {
+    url: "public-pool.io",
+    port: 21496,
+    label: "public-pool.io",
+    network: "mainnet",
+    dashboardUrl: "https://web.public-pool.io/#/app/{address}",
+    dashboardName: "public-pool.io",
+  },
+  {
+    url: "solo.ckpool.org",
+    port: 3333,
+    label: "solo.ckpool.org",
+    network: "mainnet",
+    dashboardUrl: "https://solo.ckpool.org/users/{address}",
+    dashboardName: "solo.ckpool.org",
+  },
 ];
 
 /** The preset selected for a miner with no pool saved. */
@@ -116,23 +136,28 @@ export function addressNetwork(address: string): BitcoinNetwork | undefined {
 
 /**
  * Error text for a payout address on a preset pool, or null when it fits.
- * `user` may carry a ".worker" suffix.
+ * `user` may carry a ".worker" suffix. The text says what was entered and what to do
+ * (same words as the Touch and the phone setup page, see utils/addressCheck.ts).
  */
 export function addressError(preset: PoolPreset, user: string): string | null {
-  const { address } = splitStratumUser(user.trim());
-  if (!address) return "Enter your BTC payout address";
-  const net = addressNetwork(address);
-  if (!net) return "This does not look like a Bitcoin address";
-  if (net !== preset.network) {
-    return preset.network === "testnet4"
-      ? `${preset.label} needs a testnet address (tb1...). Mainnet addresses (bc1...) do not work on testnet4.`
-      : `${preset.label} is a mainnet pool. Use a mainnet address (bc1...).`;
-  }
-  return null;
+  if (!user.trim()) return "Enter your BTC payout address";
+  const test = preset.network === "testnet4";
+  const c = checkAddress(user, test, true);
+  if (c.kind === "ok") return null;
+  const m = addressMessage(c, test);
+  return `${m.what} ${m.fix}`;
 }
 
 export function dashboardLink(preset: PoolPreset, user: string): string | null {
   const { address } = splitStratumUser(user.trim());
   if (!preset.dashboardUrl || !address || addressError(preset, user)) return null;
-  return preset.dashboardUrl.replace("{address}", encodeURIComponent(address));
+  return preset.dashboardUrl.replace("{address}", encodeURIComponent(checkAddress(user, preset.network === "testnet4", true).address));
+}
+
+/** Link to the saved pool's page for the saved address, for the "Mining on" card. */
+export function savedPoolLink(stratumURL: string | undefined | null, user: string | undefined | null) {
+  const preset = findPreset(stratumURL);
+  if (!preset || !user) return null;
+  const url = dashboardLink(preset, user);
+  return url ? { url, name: preset.dashboardName ?? preset.label } : null;
 }

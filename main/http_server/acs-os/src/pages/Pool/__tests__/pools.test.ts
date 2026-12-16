@@ -12,6 +12,7 @@ import {
   dashboardLink,
   findPreset,
   optionForSavedUrl,
+  savedPoolLink,
 } from "../pools";
 
 const TB1 = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx";
@@ -75,13 +76,15 @@ describe("address checks", () => {
   it("asks for a testnet address on the testnet4 pool", () => {
     expect(addressError(ACS_SOLO_POOL, TB1)).toBeNull();
     expect(addressError(ACS_SOLO_POOL, `${TB1}.desk`)).toBeNull();
-    expect(addressError(ACS_SOLO_POOL, BC1)).toMatch(/testnet address/);
+    expect(addressError(ACS_SOLO_POOL, BC1)).toMatch(/main-network Bitcoin address/);
+    expect(addressError(ACS_SOLO_POOL, BC1)).toMatch(/starts with tb1/);
     expect(addressError(ACS_SOLO_POOL, "")).toMatch(/Enter/);
   });
 
   it("asks for a mainnet address on mainnet pools", () => {
     expect(addressError(publicPool, `${BC1}.bitaxe`)).toBeNull();
-    expect(addressError(publicPool, TB1)).toMatch(/mainnet/);
+    expect(addressError(publicPool, TB1)).toMatch(/test-network address/);
+    expect(addressError(publicPool, "satoshi@strike.me")).toMatch(/Strike Lightning address/);
   });
 
   it("links the dashboard only for a valid address", () => {
@@ -89,6 +92,17 @@ describe("address checks", () => {
       `https://pool-testnet.advancedcryptoservices.com/${TB1}`
     );
     expect(dashboardLink(ACS_SOLO_POOL, BC1)).toBeNull();
-    expect(dashboardLink(publicPool, BC1)).toBeNull();
+    expect(dashboardLink(publicPool, BC1)).toBe(`https://web.public-pool.io/#/app/${BC1}`);
+    expect(dashboardLink(publicPool, TB1)).toBeNull();
+  });
+
+  it("links the saved pool for the saved address", () => {
+    expect(savedPoolLink(ACS_SOLO_POOL.url, `${TB1}.desk`)).toEqual({
+      url: ACS_SOLO_POOL.dashboardUrl!.replace("{address}", TB1),
+      name: ACS_SOLO_POOL.dashboardName,
+    });
+    expect(savedPoolLink("solo.ckpool.org", BC1)?.url).toBe(`https://solo.ckpool.org/users/${BC1}`);
+    expect(savedPoolLink("btc.global.luxor.tech", BC1)).toBeNull();
+    expect(savedPoolLink("public-pool.io", "")).toBeNull();
   });
 });

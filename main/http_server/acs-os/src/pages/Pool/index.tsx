@@ -1,4 +1,5 @@
 import { useState, useEffect } from "preact/hooks";
+import { ExternalLink } from "lucide-preact";
 import { Button } from "../../components/Button";
 import { getSystemInfo, updatePoolInfo, restartSystem } from "../../utils/api";
 import { logger } from "../../utils/logger";
@@ -13,6 +14,7 @@ import {
   dashboardLink,
   findPreset,
   optionForSavedUrl,
+  savedPoolLink,
 } from "./pools";
 
 export function PoolsPage() {
@@ -38,12 +40,19 @@ export function PoolsPage() {
     fallbackOption: "", // Selected fallback pool option: predefined pool URLs, "Other", or empty
   });
   const [loading, setLoading] = useState(false);
+  // The pool and address the miner uses now (not the form), for the "Mining on" card.
+  const [saved, setSaved] = useState<{ url: string; port?: number; user: string } | null>(null);
 
   useEffect(() => {
     // Load current settings
     const loadSettings = async () => {
       try {
         const systemInfo = await getSystemInfo();
+        setSaved({
+          url: systemInfo.stratumURL || "",
+          port: systemInfo.stratumPort,
+          user: systemInfo.stratumUser || "",
+        });
         // With no pool saved, select the default preset (the ACS solo pool).
         const matchedOption = optionForSavedUrl(systemInfo.stratumURL);
         const savedURL =
@@ -323,6 +332,8 @@ export function PoolsPage() {
         subtitle='Configure mining pools and stratum connections.'
         link='https://help.advancedcryptoservices.com/en/articles/11517348-mining-pools'
       />
+
+      {saved && <MiningOn saved={saved} />}
 
       <div className='bg-[var(--card-bg)] rounded-lg shadow-md max-w-full md:max-w-3xl'>
         <form onSubmit={handleSubmitAndRestart}>
@@ -663,6 +674,35 @@ function PoolNote({ option, user }: { option: string; user: string }) {
             Open your pool dashboard
           </a>
         </p>
+      )}
+    </div>
+  );
+}
+
+/** The saved pool and address, with a link to this address on the pool's own site. */
+function MiningOn({ saved }: { saved: { url: string; port?: number; user: string } }) {
+  if (!saved.url) return null;
+  const preset = findPreset(saved.url);
+  const link = savedPoolLink(saved.url, saved.user);
+  const address = saved.user.split(".")[0];
+  return (
+    <div className='bg-[var(--card-bg)] border border-slate-700 rounded-lg p-4 mb-4 max-w-full md:max-w-3xl text-left'>
+      <p className='text-sm text-acs-ink-muted'>Mining on</p>
+      <p className='text-lg font-medium'>
+        {preset ? preset.label : saved.url}
+        {!preset && saved.port ? `:${saved.port}` : ""}
+      </p>
+      {address && <p className='text-sm text-acs-ink-muted font-mono break-all mt-1'>{address}</p>}
+      {link && (
+        <a
+          href={link.url}
+          target='_blank'
+          rel='noopener noreferrer'
+          className='inline-flex items-center gap-1 mt-3 text-acs-accent underline'
+        >
+          See your miner on {link.name}
+          <ExternalLink size={16} aria-hidden='true' />
+        </a>
       )}
     </div>
   );
