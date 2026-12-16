@@ -241,6 +241,26 @@ Get allowed methods for system endpoint.
 #### OPTIONS `/api/system/restart`
 Get allowed methods for restart endpoint (restart functionality currently commented out).
 
+#### POST `/api/system/factory-reset`
+Clear all owner settings and restart into first-start setup. Used by the factory's last QA step and by support.
+
+**Request body (required):**
+```json
+{ "confirm": "factory-reset" }
+```
+
+- Clears Wi-Fi, hostname, both pools and payout addresses, best difficulty, theme and every other owner setting.
+- Keeps the factory identity: ASIC model, device model, board version, serial, build date, and the factory tuning (frequency, voltage, fan, screen, autotune preset). These return to their factory values from the copy saved in the NVS namespace `factory`.
+- Keeps the lifetime health records (highest frequency, voltage and temperature; overheat, overvolt and overpower counts).
+- Sets `selftest` to 0, so the self test does not run for the owner.
+- On a Touch, tells the display over BAP (register `0xFD`) to wipe its own settings.
+- Returns 400 without the confirm field, 401 from a network that is not allowed, 500 if the factory copy is missing.
+
+**Response Example:**
+```json
+{ "status": "success", "message": "Settings cleared. The device will restart into setup." }
+```
+
 ### Theme Management
 
 #### GET `/api/themes`

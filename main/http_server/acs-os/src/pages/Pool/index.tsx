@@ -1,12 +1,21 @@
 import { useState, useEffect } from "preact/hooks";
+import { ExternalLink } from "lucide-preact";
 import { Button } from "../../components/Button";
 import { getSystemInfo, updatePoolInfo, restartSystem } from "../../utils/api";
 import { logger } from "../../utils/logger";
 import { useToast } from "../../context/ToastContext";
 import { Container } from "../../components/Container";
 import { PageHeading } from "../../components/PageHeading";
-
-const POOL_OPTIONS = ["public-pool.io", "solo.ckpool.org", "Other"];
+import {
+  DEFAULT_POOL,
+  OTHER_POOL,
+  POOL_PRESETS,
+  addressError,
+  dashboardLink,
+  findPreset,
+  optionForSavedUrl,
+  savedPoolLink,
+} from "./pools";
 
 export function PoolsPage() {
   const { showToast } = useToast();
@@ -27,21 +36,27 @@ export function PoolsPage() {
       accountName: "", // Account name for custom pools
       workerName: "", // Worker name for custom pools
     },
-    stratumOption: "public-pool.io", // Selected pool option: predefined pool URLs or "Other"
+    stratumOption: DEFAULT_POOL.url, // Selected pool option: preset URL or "Other"
     fallbackOption: "", // Selected fallback pool option: predefined pool URLs, "Other", or empty
   });
   const [loading, setLoading] = useState(false);
+  // The pool and address the miner uses now (not the form), for the "Mining on" card.
+  const [saved, setSaved] = useState<{ url: string; port?: number; user: string } | null>(null);
 
   useEffect(() => {
     // Load current settings
     const loadSettings = async () => {
       try {
         const systemInfo = await getSystemInfo();
-        const savedURL = systemInfo.stratumURL || "";
-
-        // Determine if the saved URL matches one of our predefined options
-        const matchedOption =
-          POOL_OPTIONS.find((option) => option !== "Other" && option === savedURL) || "Other";
+        setSaved({
+          url: systemInfo.stratumURL || "",
+          port: systemInfo.stratumPort,
+          user: systemInfo.stratumUser || "",
+        });
+        // With no pool saved, select the default preset (the ACS solo pool).
+        const matchedOption = optionForSavedUrl(systemInfo.stratumURL);
+        const savedURL =
+          matchedOption === OTHER_POOL ? systemInfo.stratumURL || "" : matchedOption;
 
                 // Parse existing saved data to properly populate form on load
         const parseExistingUserData = (userField: string, isCustomPool: boolean) => {
@@ -88,7 +103,7 @@ export function PoolsPage() {
 
                 const getFallbackPoolData = () => {
           const fallbackMatchedOption = systemInfo.fallbackStratumURL
-            ? POOL_OPTIONS.find((option) => option !== "Other" && option === systemInfo.fallbackStratumURL) || "Other"
+            ? findPreset(systemInfo.fallbackStratumURL)?.url ?? OTHER_POOL
             : "";
 
           const fallbackUserData = parseExistingUserData(systemInfo.fallbackStratumUser || "", fallbackMatchedOption === "Other");
@@ -224,9 +239,11 @@ export function PoolsPage() {
           throw new Error("Worker name is required for custom pools");
         }
       } else {
-        // For predefined pools, BTC payout address is required
-        if (!formData.primaryPool.user.trim()) {
-          throw new Error("BTC payout address is required for predefined pools");
+        // For preset pools, the payout address must suit the pool's network
+        const preset = findPreset(formData.stratumOption);
+        const err = preset ? addressError(preset, formData.primaryPool.user) : null;
+        if (err) {
+          throw new Error(err);
         }
       }
 
@@ -251,9 +268,11 @@ export function PoolsPage() {
           throw new Error("Fallback worker name is required for custom pools");
         }
       } else if (formData.fallbackOption && formData.fallbackOption !== "Other") {
-        // For predefined fallback pools, BTC address is required
-        if (!formData.fallbackPool.user.trim()) {
-          throw new Error("BTC payout address is required for predefined fallback pools");
+        // For preset fallback pools, the payout address must suit the pool's network
+        const preset = findPreset(formData.fallbackOption);
+        const err = preset ? addressError(preset, formData.fallbackPool.user) : null;
+        if (err) {
+          throw new Error(`Fallback: ${err}`);
         }
       }
 
@@ -280,19 +299,13 @@ export function PoolsPage() {
         primaryURL,
         formData.stratumOption === "Other"
           ? parseInt(formData.primaryPool.port, 10)
-          : primaryURL === "public-pool.io"
-          ? 21496
-          : 3333, // Default ports for known pools
+          : findPreset(primaryURL)?.port ?? 3333, // Preset pools carry their own port
         formData.primaryPool.password,
         primaryStratumUser, // BTC address for predefined pools, accountName.workerName for custom pools
         fallbackURL || undefined,
         formData.fallbackOption === "Other" && fallbackPort
           ? fallbackPort
-          : fallbackURL === "public-pool.io"
-          ? 21496
-          : fallbackURL === "solo.ckpool.org"
-          ? 3333
-          : null,
+          : findPreset(fallbackURL)?.port ?? null,
         formData.fallbackPool.password || undefined,
         fallbackStratumUser || undefined // BTC address for predefined pools, accountName.workerName for custom pools
       );
@@ -320,6 +333,8 @@ export function PoolsPage() {
         link='https://help.advancedcryptoservices.com/en/articles/11517348-mining-pools'
       />
 
+      {saved && <MiningOn saved={saved} />}
+
       <div className='bg-[var(--card-bg)] rounded-lg shadow-md max-w-full md:max-w-3xl'>
         <form onSubmit={handleSubmitAndRestart}>
           <div className='flex justify-between items-center mb-4'>
@@ -344,11 +359,12 @@ export function PoolsPage() {
                     className='w-full p-2 pr-8 border border-slate-700 rounded-md bg-[var(--input-bg)]'
                     required
                   >
-                    {POOL_OPTIONS.map((option) => (
-                      <option key={option} value={option}>
-                        {option}
+                    {POOL_PRESETS.map((preset) => (
+                      <option key={preset.url} value={preset.url}>
+                        {preset.label}
                       </option>
                     ))}
+                    <option value={OTHER_POOL}>{OTHER_POOL}</option>
                   </select>
                   {formData.stratumOption === "Other" && (
                     <div className='mt-2'>
@@ -403,13 +419,19 @@ export function PoolsPage() {
                         value={formData.primaryPool.user}
                         onChange={handleInputChange("primaryPool", "user")}
                         className='w-full p-2 border border-slate-700 rounded-md bg-[var(--input-bg)]'
-                        placeholder='Enter your BTC payout address'
+                        placeholder={
+                          findPreset(formData.stratumOption)?.network === "testnet4"
+                            ? "tb1... (testnet address)"
+                            : "Enter your BTC payout address"
+                        }
                         required
                       />
                     </>
                   )}
                 </div>
               </div>
+
+              <PoolNote option={formData.stratumOption} user={formData.primaryPool.user} />
 
               {formData.stratumOption === "Other" && (
                 <div className='grid grid-cols-1 md:grid-cols-2 gap-4'>
@@ -492,11 +514,12 @@ export function PoolsPage() {
                     className='w-full p-2 pr-8 border border-slate-700 rounded-md bg-[var(--input-bg)]'
                   >
                     <option value=''>Select a fallback pool</option>
-                    {POOL_OPTIONS.map((option) => (
-                      <option key={option} value={option}>
-                        {option}
+                    {POOL_PRESETS.map((preset) => (
+                      <option key={preset.url} value={preset.url}>
+                        {preset.label}
                       </option>
                     ))}
+                    <option value={OTHER_POOL}>{OTHER_POOL}</option>
                   </select>
                   {formData.fallbackOption === "Other" && (
                     <div className='mt-2'>
@@ -621,11 +644,66 @@ export function PoolsPage() {
             </div>
           </div>
 
+          <p className='text-sm text-acs-ink-muted mb-4'>
+            Want steady payouts instead of solo mining? Choose Other and enter a pool that pays
+            shares, such as Luxor (btc.global.luxor.tech).
+          </p>
+
           <Button type='submit' disabled={loading} className='bg-blue-600 hover:bg-blue-700'>
             {loading ? "Processing..." : "Save & Restart Device"}
           </Button>
         </form>
       </div>
     </Container>
+  );
+}
+
+/** Note, network warning and dashboard link for the selected preset pool. */
+function PoolNote({ option, user }: { option: string; user: string }) {
+  const preset = findPreset(option);
+  if (!preset || (!preset.note && !preset.dashboardUrl)) return null;
+  const link = dashboardLink(preset, user);
+  const err = user.trim() ? addressError(preset, user) : null;
+  return (
+    <div className='text-sm text-acs-ink-muted text-left'>
+      {preset.note && <p>{preset.note}</p>}
+      {err && <p className='text-acs-danger mt-1'>{err}</p>}
+      {link && (
+        <p className='mt-1'>
+          <a href={link} target='_blank' rel='noopener noreferrer' className='text-acs-accent underline'>
+            Open your pool dashboard
+          </a>
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** The saved pool and address, with a link to this address on the pool's own site. */
+function MiningOn({ saved }: { saved: { url: string; port?: number; user: string } }) {
+  if (!saved.url) return null;
+  const preset = findPreset(saved.url);
+  const link = savedPoolLink(saved.url, saved.user);
+  const address = saved.user.split(".")[0];
+  return (
+    <div className='bg-[var(--card-bg)] border border-slate-700 rounded-lg p-4 mb-4 max-w-full md:max-w-3xl text-left'>
+      <p className='text-sm text-acs-ink-muted'>Mining on</p>
+      <p className='text-lg font-medium'>
+        {preset ? preset.label : saved.url}
+        {!preset && saved.port ? `:${saved.port}` : ""}
+      </p>
+      {address && <p className='text-sm text-acs-ink-muted font-mono break-all mt-1'>{address}</p>}
+      {link && (
+        <a
+          href={link.url}
+          target='_blank'
+          rel='noopener noreferrer'
+          className='inline-flex items-center gap-1 mt-3 text-acs-accent underline'
+        >
+          See your miner on {link.name}
+          <ExternalLink size={16} aria-hidden='true' />
+        </a>
+      )}
+    </div>
   );
 }
