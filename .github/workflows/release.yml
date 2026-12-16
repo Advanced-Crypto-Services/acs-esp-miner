@@ -18,6 +18,9 @@ jobs:
         node-version: '22.12.0'
     - name: Build web dist
       working-directory: ./main/http_server/acs-os
+      # Production pool presets. Every other build is staging (docs: pools.ts).
+      env:
+        VITE_ACS_ENV: production
       run: |
         npm ci
         npm run build
