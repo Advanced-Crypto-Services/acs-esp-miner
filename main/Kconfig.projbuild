@@ -89,6 +89,16 @@ menu "Stratum Configuration"
         help
             Stratum user to use with pool
 
+    config STRATUM_USER_AGENT_PRODUCT
+        string "Stratum user agent product name"
+        default "BitaxeTouch"
+        help
+            First part of the user agent sent in mining.subscribe, as
+            <product>/<asic model>/<firmware version>. Pools use it to name
+            the device; public-pool keeps only the text before the first '/',
+            space, '-' or capital 'V'. Use only letters, digits, '_' and '.'.
+            The NVS key "uaproduct" overrides it per unit.
+
     config STRATUM_PW
         string "Stratum password"
         default "x"
