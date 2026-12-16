@@ -319,13 +319,37 @@ int _parse_stratum_subscribe_result_message(const char * result_json_str, char *
     return 0;
 }
 
-int STRATUM_V1_subscribe(int socket, char * model)
+// Copy the product name into dst, keeping only [A-Za-z0-9_.]. Pools split the
+// user agent on '/', and some (public-pool) also cut at a space or '-', so any
+// of those would shorten the name the pool shows. Falls back to "bitaxe".
+static void stratum_clean_product(char * dst, size_t dst_size, const char * product)
 {
-    // Subscribe
+    size_t n = 0;
+    if (product != NULL) {
+        for (const char * p = product; *p != '\0' && n + 1 < dst_size; p++) {
+            char c = *p;
+            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.') {
+                dst[n++] = c;
+            }
+        }
+    }
+    dst[n] = '\0';
+    if (n == 0) {
+        strncpy(dst, "bitaxe", dst_size - 1);
+        dst[dst_size - 1] = '\0';
+    }
+}
+
+int STRATUM_V1_subscribe(int socket, const char * product, const char * model)
+{
+    // Subscribe. The first param is the user agent: <product>/<asic model>/<firmware version>.
     char subscribe_msg[BUFFER_SIZE];
+    char clean_product[STRATUM_USER_AGENT_PRODUCT_MAX];
     const esp_app_desc_t *app_desc = esp_app_get_description();
-    const char *version = app_desc->version;	
-    sprintf(subscribe_msg, "{\"id\": %d, \"method\": \"mining.subscribe\", \"params\": [\"bitaxe/%s/%s\"]}\n", send_uid++, model, version);
+    const char *version = app_desc->version;
+    stratum_clean_product(clean_product, sizeof(clean_product), product);
+    snprintf(subscribe_msg, sizeof(subscribe_msg), "{\"id\": %d, \"method\": \"mining.subscribe\", \"params\": [\"%s/%s/%s\"]}\n",
+             send_uid++, clean_product, model, version);
     debug_stratum_tx(subscribe_msg);
 
     return write(socket, subscribe_msg, strlen(subscribe_msg));

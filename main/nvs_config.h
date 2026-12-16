@@ -30,6 +30,8 @@
 #define NVS_CONFIG_SELF_TEST "selftest"
 #define NVS_CONFIG_OVERHEAT_MODE "overheat_mode"
 #define NVS_CONFIG_SWARM "swarmconfig"
+// Optional product name for the stratum user agent; unset means CONFIG_STRATUM_USER_AGENT_PRODUCT
+#define NVS_CONFIG_USER_AGENT_PRODUCT "uaproduct"
 
 // Theme configuration
 #define NVS_CONFIG_THEME_NAME "themename"

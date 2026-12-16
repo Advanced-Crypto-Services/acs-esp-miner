@@ -97,6 +97,7 @@
 // Special registers (0xF0 - 0xFF)
 #define LVGL_REG_SPECIAL_THEME 0xF0
 #define LVGL_REG_SPECIAL_PRESET 0xF1
+#define LVGL_REG_SPECIAL_FACTORY_RESET 0xFD // no data; both directions: clear owner settings and restart
 #define LVGL_REG_SPECIAL_RESTART 0xFE
 
 // Flags (0xE0 - 0xEF)
@@ -119,6 +120,7 @@ esp_err_t lvglGetSettingsBAP(void);
 
 esp_err_t lvglSendPresetBAP();
 esp_err_t lvglSendThemeBAP(char themeName[32]);
+esp_err_t lvglSendFactoryResetBAP(void);
 
 int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, uint16_t timeout_ms);
 
