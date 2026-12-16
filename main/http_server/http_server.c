@@ -46,6 +46,7 @@ static const char * CORS_TAG = "CORS";
 #include "tasks/power_management_task.h"
 #include "statistics_task.h"
 #include "statistics_format.h"
+#include "diagnostics.h"
 #include "esp_psram.h"
 #include <inttypes.h>
 
@@ -989,6 +990,57 @@ static esp_err_t send_saved_statistics(httpd_req_t * req, char * chunk, int * le
  * The last hour of history that the miner saved to flash: from the session before this one, and from
  * before the most recent overheat stop. See docs/plans/statistics-history.spec.md.
  */
+static void add_nvs_string(cJSON * root, const char * name, const char * key)
+{
+    char * value = nvs_config_get_string(key, "");
+    cJSON_AddStringToObject(root, name, value);
+    free(value);
+}
+
+// Support and maintenance data: identity, restarts, run time, error totals, last crash.
+// Holds no password, Wi-Fi name or pool user.
+static esp_err_t GET_system_diagnostics(httpd_req_t * req)
+{
+    if (is_network_allowed(req) != ESP_OK) {
+        return httpd_resp_send_err(req, HTTPD_401_UNAUTHORIZED, "Unauthorized");
+    }
+
+    httpd_resp_set_type(req, "application/json");
+    if (set_cors_headers(req) != ESP_OK) {
+        httpd_resp_send_500(req);
+        return ESP_OK;
+    }
+
+    cJSON * root = cJSON_CreateObject();
+    if (root == NULL) {
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
+    }
+
+    cJSON * device = cJSON_AddObjectToObject(root, "device");
+    add_nvs_string(device, "serialNumber", NVS_CONFIG_SERIAL_NUMBER);
+    add_nvs_string(device, "buildDate", NVS_CONFIG_BUILD_DATE);
+    add_nvs_string(device, "boardVersion", NVS_CONFIG_BOARD_VERSION);
+    cJSON_AddStringToObject(device, "deviceModel", GLOBAL_STATE->device_model_str != NULL ? GLOBAL_STATE->device_model_str : "unknown");
+    cJSON_AddStringToObject(device, "asicModel", GLOBAL_STATE->asic_model_str != NULL ? GLOBAL_STATE->asic_model_str : "unknown");
+    cJSON_AddNumberToObject(device, "asicCount", GLOBAL_STATE->asic_count);
+    uint8_t mac[6];
+    char mac_text[18];
+    esp_wifi_get_mac(WIFI_IF_STA, mac);
+    snprintf(mac_text, sizeof(mac_text), "%02X:%02X:%02X:%02X:%02X:%02X", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+    cJSON_AddStringToObject(device, "macAddr", mac_text);
+
+    diagnostics_add_json(root);
+
+    char * text = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (text == NULL) {
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
+    }
+    esp_err_t err = httpd_resp_sendstr(req, text);
+    free(text);
+    return err;
+}
+
 static esp_err_t GET_system_statistics_previous(httpd_req_t * req)
 {
     if (is_network_allowed(req) != ESP_OK) {
@@ -1560,7 +1612,7 @@ esp_err_t start_rest_server(void * pvParameters)
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.uri_match_fn = httpd_uri_match_wildcard;
     config.max_open_sockets = 10;
-    config.max_uri_handlers = 21;
+    config.max_uri_handlers = 22;
 
     ESP_LOGI(TAG, "Starting HTTP Server");
     REST_CHECK(httpd_start(&server, &config) == ESP_OK, "Start server failed", err_start);
@@ -1711,9 +1763,18 @@ esp_err_t start_rest_server(void * pvParameters)
         .handler = GET_system_statistics_previous,
         .user_ctx = rest_context
     };
-    // Handler 20 of 21.
     if (httpd_register_uri_handler(server, &system_statistics_previous_get_uri) != ESP_OK) {
         ESP_LOGE(TAG, "Could not register /api/system/statistics/previous");
+    }
+
+    httpd_uri_t system_diagnostics_get_uri = {
+        .uri = "/api/system/diagnostics",
+        .method = HTTP_GET,
+        .handler = GET_system_diagnostics,
+        .user_ctx = rest_context
+    };
+    if (httpd_register_uri_handler(server, &system_diagnostics_get_uri) != ESP_OK) {
+        ESP_LOGE(TAG, "Could not register /api/system/diagnostics");
     }
 
 

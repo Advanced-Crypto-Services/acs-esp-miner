@@ -7,6 +7,7 @@
 #include "nvs_config.h"
 #include "utils.h"
 #include "stratum_task.h"
+#include "asic_diag.h"
 #include <lwip/tcpip.h>
 
 static const char *TAG = "asic_result";
@@ -37,6 +38,11 @@ void ASIC_result_task(void *pvParameters)
             GLOBAL_STATE->ASIC_TASK_MODULE.active_jobs[job_id],
             asic_result->nonce,
             asic_result->rolled_version);
+
+        // The chip only returns nonces at or above its own difficulty, so a lower one is a wrong hash.
+        if (nonce_diff < GLOBAL_STATE->ASIC_difficulty) {
+            asic_diag_count(ASIC_DIAG_LOW_DIFF);
+        }
 
         //log the ASIC response
         ESP_LOGI(TAG, "Ver: %08" PRIX32 " Nonce %08" PRIX32 " diff %.1f of %ld.", asic_result->rolled_version, asic_result->nonce, nonce_diff, GLOBAL_STATE->ASIC_TASK_MODULE.active_jobs[job_id]->pool_diff);

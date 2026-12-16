@@ -5,7 +5,7 @@
 // The image: magic, version, row size, then the info, the rows, and a check value over all of it.
 // The row size guards against a firmware update that changes statistics_row_t.
 #define STORE_MAGIC 0x31485453u // "STH1"
-#define STORE_VERSION 1u
+#define STORE_VERSION 2u // 2: rows gained asic_errors
 
 typedef struct
 {
