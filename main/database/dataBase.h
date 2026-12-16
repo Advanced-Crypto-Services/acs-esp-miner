@@ -11,6 +11,8 @@ esp_err_t dataBase_init(void);
 // SPIFFS management
 esp_err_t dataBase_init_spiffs(void);
 esp_err_t dataBase_check_partition_layout(void);
+// Folder for data files: "/data" or, on the old layout, "/www/data". NULL until the folder is ready.
+const char* dataBase_get_data_dir(void);
 
 // Theme management functions
 esp_err_t dataBase_init_themes(void);

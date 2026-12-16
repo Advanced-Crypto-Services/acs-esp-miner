@@ -34,6 +34,7 @@ static partition_layout_t current_layout;
 
 static char themes_dir[32];
 static char logs_dir[32];
+static const char* data_dir = NULL; // set when the data folder is ready for files
 
 // Helper function to get file path based on partition layout
 static void get_file_path(const char* base_dir, const char* filename, char* full_path, size_t max_len) {
@@ -89,15 +90,21 @@ esp_err_t dataBase_init_spiffs(void) {
         size_t data_total = 0, data_used = 0;
         esp_spiffs_info("data", &data_total, &data_used);
         ESP_LOGI(TAG, "Data partition: total: %d, used: %d", data_total, data_used);
+        data_dir = "/data";
         
     } else {
         // For old layout, create data directory structure under www (which is handled by http_server)
         // The www partition should already be mounted by http_server's init_fs()
         mkdir("/www/data", 0755);
         ESP_LOGI(TAG, "Using www partition with data subdirectory (old layout)");
+        data_dir = "/www/data";
     }
     
     return ESP_OK;
+}
+
+const char* dataBase_get_data_dir(void) {
+    return data_dir;
 }
 
 // Utility function to read JSON file

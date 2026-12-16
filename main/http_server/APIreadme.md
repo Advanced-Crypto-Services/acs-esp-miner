@@ -131,6 +131,42 @@ A value that the sensor could not read is `null`.
 - The response is sent in chunks. 24 hours of rows is about 60 KB.
 - The path and shape follow bitaxeorg/ESP-Miner. Our column names match the keys in `/api/system/info`.
 
+#### GET `/api/system/statistics/previous`
+Get the last hour of history that the miner saved to flash. Support uses it to see what happened before a restart or an overheat stop. The live history above is in RAM, and a reboot clears it.
+
+The miner saves the newest 60 rows to its data partition:
+- before each software restart (`reason` is `restart`),
+- at an overheat stop (`reason` is `overheat`), and
+- every 10 minutes (`reason` is `periodic`), so a crash or a power loss loses 10 minutes at most.
+
+A restart or periodic save needs 10 rows or more. A shorter session keeps the older file.
+
+**Response Example:**
+```json
+{
+  "labels": ["hashRate", "temp", "vrTemp", "power", "fanrpm", "timestamp"],
+  "previous": {
+    "reason": "restart",
+    "savedUptimeSeconds": 5100,
+    "savedAt": 1797100000,
+    "statistics": [
+      [1021.40, 58.2, 61.0, 18.90, 4320, 1560000],
+      [1018.70, 58.4, 61.2, 18.90, 4335, 1620000]
+    ]
+  },
+  "lastOverheat": null
+}
+```
+
+- `previous`: The file as it was when this session started, so it describes an earlier session. `null` when there is none.
+- `lastOverheat`: The hour before the most recent overheat stop. The miner keeps it until the next overheat stop. `null` when there is none.
+- `reason`: `restart`, `overheat` or `periodic`. A save in the hour after an overheat stop keeps the reason `overheat`.
+- `savedUptimeSeconds`: Seconds since boot, in that session, when the miner wrote the file.
+- `savedAt`: Unix time in seconds when the miner wrote the file. `null` when the clock was not set.
+- `statistics`: At most 60 rows, oldest first, always with every column. `timestamp` is milliseconds since the boot of that session. Wall-clock time of a row: `savedAt - savedUptimeSeconds + timestamp / 1000`.
+- Before a restart and at an overheat stop, the miner adds one more row at that moment.
+- On the old partition layout (no `data` partition), the files are in the `www` partition and a web UI update erases them.
+
 ### System Configuration
 
 #### PATCH `/api/system`
