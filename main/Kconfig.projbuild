@@ -91,7 +91,7 @@ menu "Stratum Configuration"
 
     config STRATUM_USER_AGENT_PRODUCT
         string "Stratum user agent product name"
-        default "BitaxeTouch"
+        default "ACSTouch"
         help
             First part of the user agent sent in mining.subscribe, as
             <product>/<asic model>/<firmware version>. Pools use it to name
