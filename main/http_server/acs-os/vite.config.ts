@@ -9,22 +9,39 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 // https://vitejs.dev/config/
-export default defineConfig(({ mode }) => {
+/**
+ * The dev server proxies /api to one miner. A silent fallback IP sends every request
+ * to the wrong host and shows up only as a 500 in the browser, so stop instead.
+ */
+function resolveApiTarget(value: string | undefined): string {
+  const help =
+    "Set VITE_API_URL to the miner's address, for example VITE_API_URL=http://192.168.1.100, " +
+    "in .env.development or the shell. See .env.example.";
+  if (!value) {
+    throw new Error(`VITE_API_URL is not set. ${help}`);
+  }
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(`VITE_API_URL "${value}" is not a valid URL. ${help}`);
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new Error(`VITE_API_URL "${value}" must start with http:// or https://. ${help}`);
+  }
+  return url.origin;
+}
+
+export default defineConfig(({ command, mode, isPreview }) => {
   // Load env file based on `mode` in the current directory
   const env = loadEnv(mode, process.cwd());
   const isProd = mode === "production";
 
-  // Ensure we have a valid API target URL for development
-  let API_TARGET = "";
-  if (!isProd) {
-    API_TARGET = env.VITE_API_URL || "http://10.1.1.168";
-    // Validate the URL format
-    try {
-      new URL(API_TARGET);
-    } catch {
-      console.warn(`Invalid API_TARGET URL: ${API_TARGET}, falling back to default`);
-      API_TARGET = "http://10.1.1.168";
-    }
+  // Only the dev server proxies to a miner; builds and previews need no target.
+  const isDevServer = command === "serve" && !isPreview;
+  const API_TARGET = isDevServer ? resolveApiTarget(env.VITE_API_URL) : "";
+  if (API_TARGET) {
+    console.log(`Proxying /api to ${API_TARGET}`);
   }
 
   const proxyConfig =
@@ -50,6 +67,9 @@ export default defineConfig(({ mode }) => {
                   "sec-fetch-dest",
                   "origin",
                   "referer",
+                  // The firmware reads no cookies, and the browser sends every localhost cookie
+                  // from other dev apps. Headers past about 1.5 KB get a 431 from the miner.
+                  "cookie",
                 ];
 
                 headersToRemove.forEach((header) => {
@@ -79,14 +99,16 @@ export default defineConfig(({ mode }) => {
       outDir: resolve(__dirname, "dist/acs-os"),
       assetsInlineLimit: 0, // Disable inlining assets
       // Production optimizations
-      minify: isProd ? 'terser' : false,
-      terserOptions: isProd ? {
-        compress: {
-          // Remove console statements in production (except console.error and console.warn)
-          drop_console: ['log', 'debug', 'info'],
-          drop_debugger: true,
-        },
-      } : {},
+      minify: isProd ? "terser" : false,
+      terserOptions: isProd
+        ? {
+            compress: {
+              // Remove console statements in production (except console.error and console.warn)
+              drop_console: ["log", "debug", "info"],
+              drop_debugger: true,
+            },
+          }
+        : {},
     },
     publicDir: resolve(__dirname, "public"), // Ensure public directory is explicitly set
     server: {

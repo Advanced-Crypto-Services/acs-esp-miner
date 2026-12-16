@@ -45,7 +45,7 @@ This project replaces the original Angular-based frontend with a minimal Preact 
 
 2. **Configure API endpoint**
 
-   Make a copy of `.env.example` and rename it `.env.developmoent`:
+   Make a copy of `.env.example` and rename it `.env.development`:
 
    ```bash
    # Replace with your device's IP address
@@ -115,7 +115,7 @@ src/
 
 | Variable       | Description               | Default             |
 | -------------- | ------------------------- | ------------------- |
-| `VITE_API_URL` | ESP32 device API endpoint | `http://10.1.1.168` |
+| `VITE_API_URL` | Miner address for the dev proxy, with `http://`. Required by `npm run dev` | None |
 
 ### Build Configuration
 

@@ -39,6 +39,8 @@ Get comprehensive system information including mining stats, hardware info, and 
 - `coreVoltage`: Target core voltage in millivolts
 - `asicCount`: Number of ASIC chips
 - `smallCoreCount`: Number of small cores per ASIC
+- `isPSRAMAvailable`: `1` when the board has working PSRAM, else `0`
+- `statsWindowSeconds`: How much history `/api/system/statistics` can hold, in seconds. `86400` (24 h) with PSRAM, `7200` (2 h) without, `0` when history is off
 
 **Response Example:**
 ```json
@@ -87,9 +89,47 @@ Get comprehensive system information including mining stats, hardware info, and 
   "fanrpm": 3000,
   "autotune": 1,
   "autotune_preset": "balance",
-  "serialnumber": "ACS240001"
+  "serialnumber": "ACS240001",
+  "isPSRAMAvailable": 1,
+  "statsWindowSeconds": 86400
 }
 ```
+
+#### GET `/api/system/statistics`
+Get the miner's recent history: one row per minute since boot, oldest first. The firmware keeps 24 hours with PSRAM and 2 hours without (see `statsWindowSeconds`). History lives in RAM, so a reboot clears it. The first row arrives 60 seconds after boot.
+
+**Query Parameters:**
+- `columns` (optional): A comma-separated list of column names, for example `?columns=hashRate,temp`. The response then holds only those columns, plus `timestamp`. The firmware ignores unknown names. Without `columns`, the response holds every column.
+
+**Columns** (always in this order):
+
+| Name | Unit | Meaning |
+|------|------|---------|
+| `hashRate` | GH/s | Hashrate, as in `/api/system/info` |
+| `temp` | °C | Average ASIC temperature |
+| `vrTemp` | °C | Voltage regulator temperature |
+| `power` | W | Power use |
+| `fanrpm` | RPM | Fan speed |
+| `timestamp` | ms since boot | When the firmware took the sample. Always the last column |
+
+A value that the sensor could not read is `null`.
+
+**Response Example:**
+```json
+{
+  "currentTimestamp": 5400000,
+  "labels": ["hashRate", "temp", "vrTemp", "power", "fanrpm", "timestamp"],
+  "statistics": [
+    [1021.40, 58.2, 61.0, 18.90, 4320, 60000],
+    [1018.70, 58.4, 61.2, 18.90, 4335, 120000]
+  ]
+}
+```
+
+- `currentTimestamp`: Milliseconds since boot when the miner answered. To get the wall-clock time of a row, use `Date.now() - currentTimestamp + row timestamp`.
+- An empty history returns `"statistics": []`.
+- The response is sent in chunks. 24 hours of rows is about 60 KB.
+- The path and shape follow bitaxeorg/ESP-Miner. Our column names match the keys in `/api/system/info`.
 
 ### System Configuration
 
@@ -164,6 +204,26 @@ Get allowed methods for system endpoint.
 
 #### OPTIONS `/api/system/restart`
 Get allowed methods for restart endpoint (restart functionality currently commented out).
+
+#### POST `/api/system/factory-reset`
+Clear all owner settings and restart into first-start setup. Used by the factory's last QA step and by support.
+
+**Request body (required):**
+```json
+{ "confirm": "factory-reset" }
+```
+
+- Clears Wi-Fi, hostname, both pools and payout addresses, best difficulty, theme and every other owner setting.
+- Keeps the factory identity: ASIC model, device model, board version, serial, build date, and the factory tuning (frequency, voltage, fan, screen, autotune preset). These return to their factory values from the copy saved in the NVS namespace `factory`.
+- Keeps the lifetime health records (highest frequency, voltage and temperature; overheat, overvolt and overpower counts).
+- Sets `selftest` to 0, so the self test does not run for the owner.
+- On a Touch, tells the display over BAP (register `0xFD`) to wipe its own settings.
+- Returns 400 without the confirm field, 401 from a network that is not allowed, 500 if the factory copy is missing.
+
+**Response Example:**
+```json
+{ "status": "success", "message": "Settings cleared. The device will restart into setup." }
+```
 
 ### Theme Management
 

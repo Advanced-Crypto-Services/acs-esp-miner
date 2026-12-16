@@ -68,7 +68,10 @@ void STRATUM_V1_initialize_buffer();
 
 char *STRATUM_V1_receive_jsonrpc_line(int sockfd);
 
-int STRATUM_V1_subscribe(int socket, char * model);
+// Longest product name sent in the mining.subscribe user agent, including the NUL.
+#define STRATUM_USER_AGENT_PRODUCT_MAX 32
+
+int STRATUM_V1_subscribe(int socket, const char * product, const char * model);
 
 void STRATUM_V1_parse(StratumApiV1Message *message, const char *stratum_json);
 

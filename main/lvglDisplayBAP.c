@@ -19,6 +19,7 @@
 #include "global_state.h"
 #include "lvglDisplay.h"
 #include "lvglDisplayBAP.h"
+#include "factory_reset.h"
 #include "main.h"
 #include "system.h"
 #include "vcore.h"
@@ -914,6 +915,17 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                         ESP_LOGE("Serial BAP", "Failed to apply preset");
                     }
                     break;
+                case LVGL_REG_SPECIAL_FACTORY_RESET:
+                    ESP_LOGW("Serial BAP", "Received factory reset command");
+                    // The display asked for this and wipes its own settings.
+                    if (factory_reset_clear_settings() != ESP_OK) {
+                        bap_ack = false;
+                        break;
+                    }
+                    SERIAL_send_BAP(crcBufferTX, 2, false);
+                    vTaskDelay(pdMS_TO_TICKS(2000));
+                    esp_restart();
+                    break;
                 case LVGL_REG_SPECIAL_RESTART:
                     ESP_LOGI("Serial BAP", "Received restart command");
                     // send crc before restart
@@ -1012,6 +1024,19 @@ esp_err_t lvglSendThemeBAP(char themeName[32]) {
     sendRegisterDataBAP(LVGL_REG_SPECIAL_THEME, themeName, strlen(themeName));
     ESP_LOGI("LVGL", "Sent theme: %s", themeName);
     return ESP_OK;
+}
+
+// Tell the display to wipe its own settings and restart into first start.
+// Sent a few times because a send is skipped while the display is talking.
+esp_err_t lvglSendFactoryResetBAP(void) {
+    esp_err_t ret = ESP_OK;
+    for (int i = 0; i < 3; i++) {
+        is_receiving_data = false;
+        last_receive_time = 0;
+        ret = sendRegisterDataBAP(LVGL_REG_SPECIAL_FACTORY_RESET, NULL, 0);
+        vTaskDelay(pdMS_TO_TICKS(300));
+    }
+    return ret;
 }
 
 // send preset to BAP

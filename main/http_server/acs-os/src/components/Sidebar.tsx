@@ -1,276 +1,223 @@
-import { ComponentChildren } from "preact";
-import { useState, useContext, useEffect } from "preact/hooks";
-import { useTheme } from "../context/ThemeContext";
-import { getSystemInfo } from "../utils/api";
-import { logger } from "../utils/logger";
+import type { RefObject } from "preact";
+import { useEffect, useRef } from "preact/hooks";
+import { useLocation } from "preact-iso";
 import {
   Activity,
-  Layers,
-  Users,
-  Settings,
-  Home,
-  PanelLeft,
+  ArrowUpRight,
   ChartBar,
   Download,
+  Layers,
+  LayoutGrid,
+  Link,
+  Settings,
   Wifi,
-  HelpCircle,
+  WifiOff,
+  X,
+  type LucideIcon,
 } from "lucide-preact";
-import { SidebarContext } from "./Layout";
+import { useTheme } from "../context/ThemeContext";
+import {
+  MAIN_MENU_ID,
+  NAV_GROUPS,
+  SUPPORT_URL,
+  isActivePath,
+  wifiLabel,
+  type MinerStatus,
+} from "./navigation";
 
 interface SidebarProps {
-  children?: ComponentChildren;
+  status: MinerStatus;
+  /** Drawer state below the rail breakpoint; at 1100px and wider the rail is always shown. */
+  open: boolean;
+  onClose: () => void;
+  /** The top bar's menu button, which gets focus back when the drawer closes. */
+  returnFocusRef: RefObject<HTMLButtonElement>;
 }
 
-interface NavItemProps {
-  icon: any;
-  label: string;
-  href?: string;
-  active?: boolean;
-  collapsed: boolean;
-  isMobile: boolean;
-  setCollapsed: (collapsed: boolean) => void;
-  onClick?: () => void;
-}
+const ICONS: Record<string, LucideIcon> = {
+  "/": LayoutGrid,
+  "/miners": Layers,
+  "/analytics": ChartBar,
+  "/logs": Activity,
+  "/pools": Link,
+  "/wifi": Wifi,
+  "/settings": Settings,
+  "/updates": Download,
+};
 
-const navItems = [
-  {
-    label: "Dashboard",
-    href: "/",
-    icon: Home,
-  },
-  {
-    label: "Miners",
-    href: "/miners",
-    icon: Layers,
-  },
-  {
-    label: "Pool",
-    href: "/pools",
-    icon: Users,
-  },
-  {
-    label: "Analytics",
-    href: "/analytics",
-    icon: ChartBar,
-  },
-  {
-    label: "Logs",
-    href: "/logs",
-    icon: Activity,
-  },
-  // {
-  //   label: "Theme",
-  //   href: "/theme",
-  //   icon: Palette,
-  // },
-  {
-    label: "Wifi",
-    href: "/wifi",
-    icon: Wifi,
-  },
-  {
-    label: "Settings",
-    href: "/settings",
-    icon: Settings,
-  },
-  {
-    label: "Updates",
-    href: "/updates",
-    icon: Download,
-  },
-  {
-    label: "Support",
-    href: "https://help.advancedcryptoservices.com/en/collections/12812285-bitaxe-support",
-    icon: HelpCircle,
-  },
-];
+const FOCUSABLE = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-function NavItem({
-  icon: Icon,
-  label,
-  href = "#",
-  active,
-  collapsed,
-  isMobile,
-  setCollapsed,
-  onClick,
-}: NavItemProps) {
+const ICON_STROKE = 1.6;
+
+const LINK_BASE =
+  "flex h-11 rail:h-10 items-center gap-3 rounded-lg px-3 text-sm transition-colors duration-[120ms] motion-reduce:transition-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-acs-accent";
+
+export function Sidebar({ status, open, onClose, returnFocusRef }: SidebarProps) {
+  const { path } = useLocation();
+  const { getThemeLogo } = useTheme();
+  const panelRef = useRef<HTMLElement>(null);
+
+  useDrawerFocus(open, panelRef, returnFocusRef, onClose);
+
+  const WifiIcon = status.wifiConnected ? Wifi : WifiOff;
+
   return (
-    <a
-      href={href}
-      onClick={(e) => {
-        // On mobile, collapse the sidebar when a link is clicked
-        if (isMobile) {
-          setCollapsed(true);
-        }
-        if (onClick) onClick();
-      }}
-      className={`flex items-center font-semibold rounded-lg px-4 py-2 ${
-        active
-          ? "bg-blue-900/50 text-blue-400 font-medium"
-          : "text-slate-400 hover:text-white hover:bg-blue-900/50"
-      } ${collapsed ? "justify-center" : ""}`}
-    >
-      <Icon className='h-5 w-5' />
-      {!collapsed && <span className='ml-3'>{label}</span>}
-    </a>
+    <>
+      {open && (
+        <div
+          class='fixed inset-0 z-40 bg-black/70 rail:hidden'
+          aria-hidden='true'
+          onClick={onClose}
+        />
+      )}
+      <aside
+        ref={panelRef}
+        id={MAIN_MENU_ID}
+        role={open ? "dialog" : undefined}
+        aria-modal={open ? true : undefined}
+        aria-label='Main menu'
+        class={`fixed inset-y-0 left-0 z-50 flex w-[272px] flex-col overflow-y-auto border-r border-acs-hairline bg-acs-panel text-acs-ink duration-[160ms] motion-reduce:transition-none md:w-[300px] rail:visible rail:z-30 rail:w-[220px] rail:translate-x-0 ${
+          // Opening flips visibility at once so focus can move in; closing keeps the panel
+          // visible until it has slid out.
+          open
+            ? "visible translate-x-0 transition-transform"
+            : "invisible -translate-x-full transition-[transform,visibility]"
+        }`}
+      >
+        <div class='flex h-[52px] shrink-0 items-center gap-3 border-b border-acs-hairline pl-4 pr-2 md:h-14'>
+          <img src={getThemeLogo()} alt='ACS' class='h-6 w-auto' />
+          <div class='flex min-w-0 flex-col leading-tight'>
+            <span class='truncate text-sm font-semibold rail:hidden'>{status.hostname ?? "—"}</span>
+            <span class='font-mono text-[10px] font-semibold tracking-[0.08em] text-acs-ink-muted'>
+              MINER CONSOLE
+            </span>
+          </div>
+          <button
+            type='button'
+            aria-label='Close menu'
+            onClick={onClose}
+            class='ml-auto flex size-11 items-center justify-center rounded-lg text-acs-ink-soft hover:bg-acs-surface-hover hover:text-acs-ink focus-visible:outline-2 focus-visible:outline-acs-accent rail:hidden'
+          >
+            <X class='size-5' strokeWidth={ICON_STROKE} aria-hidden='true' />
+          </button>
+        </div>
+
+        <nav aria-label='Main' class='flex-1 px-2 py-2'>
+          {NAV_GROUPS.map((group) => {
+            const labelId = `nav-group-${group.label.toLowerCase()}`;
+            return (
+              <div key={group.label}>
+                <p
+                  id={labelId}
+                  class='px-3 pb-1 pt-4 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-acs-ink-muted'
+                >
+                  {group.label}
+                </p>
+                <ul aria-labelledby={labelId} class='flex flex-col gap-0.5'>
+                  {group.links.map((link) => {
+                    const Icon = ICONS[link.href];
+                    const active = isActivePath(path, link.href);
+                    return (
+                      <li key={link.href}>
+                        <a
+                          href={link.href}
+                          aria-current={active ? "page" : undefined}
+                          onClick={onClose}
+                          class={`${LINK_BASE} ${
+                            active
+                              ? "bg-acs-accent-tint font-semibold text-acs-accent shadow-[inset_2px_0_0_var(--color-acs-accent)]"
+                              : "text-acs-ink-soft hover:bg-acs-surface-hover hover:text-acs-ink"
+                          }`}
+                        >
+                          <Icon
+                            class='size-[17px] shrink-0'
+                            strokeWidth={ICON_STROKE}
+                            aria-hidden='true'
+                          />
+                          {link.label}
+                        </a>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            );
+          })}
+        </nav>
+
+        <div class='flex flex-col gap-1 border-t border-acs-hairline px-4 pb-3 pt-4 text-sm'>
+          <p class='flex items-center gap-2 text-acs-ink-soft'>
+            <WifiIcon
+              class={`size-4 shrink-0 ${status.wifiConnected ? "text-acs-success" : "text-acs-ink-muted"}`}
+              strokeWidth={ICON_STROKE}
+              aria-hidden='true'
+            />
+            <span class='min-w-0 truncate'>{wifiLabel(status)}</span>
+          </p>
+          <p class='font-mono text-[11px] text-acs-ink-muted'>Firmware {status.version ?? "—"}</p>
+          <a
+            href={SUPPORT_URL}
+            target='_blank'
+            rel='noopener noreferrer'
+            class='-mx-1 flex h-11 items-center gap-1.5 self-start rounded px-1 text-acs-accent hover:underline focus-visible:outline-2 focus-visible:outline-acs-accent rail:h-10'
+          >
+            Support
+            <ArrowUpRight class='size-3.5' strokeWidth={ICON_STROKE} aria-hidden='true' />
+            <span class='sr-only'>(opens in a new tab)</span>
+          </a>
+        </div>
+      </aside>
+    </>
   );
 }
 
-function cn(...classes: string[]) {
-  return classes.filter(Boolean).join(" ");
-}
-
-export function Sidebar({ children }: SidebarProps) {
-  const { collapsed, setCollapsed } = useContext(SidebarContext);
-  const [logoLoaded, setLogoLoaded] = useState(true);
-  const { getThemeLogo, getThemeFavicon } = useTheme();
-  const [isWifiConnected, setIsWifiConnected] = useState(false);
-  const [activeItem, setActiveItem] = useState(() => {
-    // Initialize based on current path
-    if (typeof window !== "undefined") {
-      const path = window.location.pathname;
-      // Find the matching nav item or default to dashboard
-      const match = navItems.find(
-        (item) => item.href === path || (item.href !== "/" && path.startsWith(item.href))
-      );
-      return match?.href || "/";
-    }
-    return "/";
-  });
-  // Track if we're on mobile
-  const [isMobile, setIsMobile] = useState(() =>
-    typeof window !== "undefined" ? window.innerWidth < 768 : false
-  );
-
-  // Fetch WiFi status
+/**
+ * While the drawer is open: focus moves in, Tab stays inside, Esc closes, and the page behind
+ * stops scrolling. On close, focus goes back to the menu button that opened it.
+ */
+function useDrawerFocus(
+  open: boolean,
+  panelRef: RefObject<HTMLElement>,
+  returnFocusRef: RefObject<HTMLButtonElement>,
+  onClose: () => void
+): void {
   useEffect(() => {
-    const fetchWifiStatus = async () => {
-      try {
-        const systemInfo = await getSystemInfo();
-        setIsWifiConnected(systemInfo.wifiStatus === "Connected!");
-      } catch (error) {
-        logger.error("Failed to fetch WiFi status:", error);
-        setIsWifiConnected(false);
+    const panel = panelRef.current;
+    if (!open || !panel) return;
+
+    const returnTo = returnFocusRef.current;
+    panel.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onClose();
+        return;
+      }
+      if (event.key !== "Tab") return;
+
+      const items = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE));
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (!first || !last) return;
+
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
       }
     };
 
-    // Fetch immediately
-    fetchWifiStatus();
-
-    // Set up periodic refresh every 30 seconds
-    const interval = setInterval(fetchWifiStatus, 30000);
-
-    return () => clearInterval(interval);
-  }, []);
-
-  useEffect(() => {
-    function handleResize() {
-      setIsMobile(window.innerWidth < 768);
-    }
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
-  }, []);
-
-  useEffect(() => {
-    // Update active item when URL changes
-    const handleLocationChange = () => {
-      const path = window.location.pathname;
-      const match = navItems.find(
-        (item) => item.href === path || (item.href !== "/" && path.startsWith(item.href))
-      );
-      if (match) {
-        setActiveItem(match.href);
-      }
-    };
-
-    // Call once on mount
-    handleLocationChange();
-
-    // Listen for navigation events
-    window.addEventListener("popstate", handleLocationChange);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", onKeyDown);
 
     return () => {
-      window.removeEventListener("popstate", handleLocationChange);
+      document.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = previousOverflow;
+      returnTo?.focus();
     };
-  }, []);
-
-  return (
-    <aside
-      className={cn(
-        "fixed left-0 top-0 z-40 h-screen transform text-slate-200 transition-all duration-300 sm:translate-x-0",
-        collapsed ? "w-[70px]" : "w-[240px]"
-      )}
-      style={{ backgroundColor: '#121319' }}
-    >
-      <div className='flex h-full flex-col overflow-y-auto border-r border-slate-800'>
-        <div className='h-16 flex items-center justify-start px-6 pt-6'>
-          {/* On mobile and sidebar open, show only favicon. Otherwise, show logo or favicon as before. Only favicon is clickable to toggle. */}
-          {collapsed || (isMobile && !collapsed) ? (
-            <div className='flex justify-center w-full'>
-              <img
-                src={getThemeFavicon()}
-                alt='Favicon'
-                className='h-4 w-4 cursor-pointer hover:opacity-80 focus:outline-none focus:ring-2 focus:ring-blue-400'
-                tabIndex={0}
-                aria-label='Toggle sidebar'
-                onClick={() => setCollapsed(!collapsed)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") setCollapsed(!collapsed);
-                }}
-              />
-            </div>
-          ) : (
-            <div className='flex items-center gap-2'>
-              <img
-                src={getThemeLogo()}
-                alt='Logo'
-                className='h-8'
-                onLoad={() => setLogoLoaded(true)}
-              />
-            </div>
-          )}
-        </div>
-
-        <div className='flex-1 py-10'>
-          <nav className='space-y-1 px-2'>
-            {navItems.map((item) => (
-              <NavItem
-                key={item.href}
-                icon={item.icon}
-                label={item.label}
-                href={item.href}
-                active={activeItem === item.href}
-                collapsed={collapsed}
-                isMobile={isMobile}
-                setCollapsed={setCollapsed}
-                onClick={() => setActiveItem(item.href)}
-              />
-            ))}
-          </nav>
-        </div>
-
-        {/* Status indicator and collapse button */}
-        <div className='p-4 border-t border-slate-800'>
-          <div
-            className={cn(
-              "flex items-center gap-3 text-sm text-slate-400",
-              collapsed ? "justify-center" : "justify-between"
-            )}
-          >
-            <div className='flex items-center gap-3'>
-              <div className={`h-2 w-2 rounded-full ${isWifiConnected ? 'bg-emerald-500' : 'bg-red-500'}`} />
-              {!collapsed && <span>{isWifiConnected ? 'Connected' : 'Offline'}</span>}
-            </div>
-            <button
-              onClick={() => setCollapsed(!collapsed)}
-              className='h-8 w-8 text-slate-400 hover:text-white hover:bg-slate-800 rounded flex items-center justify-center'
-            >
-              <PanelLeft className='h-4 w-4' />
-            </button>
-          </div>
-        </div>
-      </div>
-    </aside>
-  );
+  }, [open, panelRef, returnFocusRef, onClose]);
 }

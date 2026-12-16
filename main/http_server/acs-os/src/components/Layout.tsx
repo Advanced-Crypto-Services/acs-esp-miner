@@ -1,63 +1,81 @@
-import { ComponentChildren } from "preact";
+import type { ComponentChildren } from "preact";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { Sidebar } from "./Sidebar";
-import { createContext } from "preact";
-import { useContext, useState, useEffect } from "preact/hooks";
+import { TopBar } from "./TopBar";
+import { INITIAL_MINER_STATUS, toMinerStatus, type MinerStatus } from "./navigation";
+import { getSystemInfo } from "../utils/api";
+import { logger } from "../utils/logger";
 
 interface LayoutProps {
   children: ComponentChildren;
-  title?: string;
 }
 
-// Create a context for the sidebar state
-interface SidebarContextType {
-  collapsed: boolean;
-  setCollapsed: (collapsed: boolean) => void;
-}
+/** Keep in step with --breakpoint-rail in style.css. */
+const RAIL_QUERY = "(min-width: 1100px)";
 
-export const SidebarContext = createContext<SidebarContextType>({
-  collapsed: false,
-  setCollapsed: () => {},
-});
+// The ESP32 serves every request itself, so the shell polls gently.
+const STATUS_POLL_MS = 30_000;
 
-export function Layout({ children, title }: LayoutProps) {
-  // Initialize with a default value based on window width if available
-  const [collapsed, setCollapsed] = useState(false);
+export function Layout({ children }: LayoutProps) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const status = useMinerStatus();
 
-  // Effect to check for mobile and set default collapsed state
+  const openMenu = useCallback(() => setMenuOpen(true), []);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
+
+  // Widening to the rail breakpoint shows the rail, so a drawer left open must close
+  // to release the scroll lock and focus trap.
   useEffect(() => {
-    // Check for mobile: common breakpoint for mobile is 768px
-    const isMobile = window.innerWidth < 768;
-    if (isMobile) {
-      setCollapsed(true);
-    }
-
-    // Optional: Update on resize
-    const handleResize = () => {
-      const isMobile = window.innerWidth < 768;
-      if (isMobile && !collapsed) {
-        setCollapsed(true);
-      }
+    const query = window.matchMedia(RAIL_QUERY);
+    const onChange = (event: MediaQueryListEvent) => {
+      if (event.matches) setMenuOpen(false);
     };
-
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
   }, []);
 
   return (
-    <SidebarContext.Provider value={{ collapsed, setCollapsed }}>
-      <div class='min-h-screen overflow-x-hidden' style={{ backgroundColor: "#121319" }}>
-        <Sidebar />
-
-        {/* Main content */}
-        <main
-          class={`transition-all duration-300 ${
-            collapsed ? "pl-[70px] md:pl-[80px]" : "pl-[180px] md:pl-[240px]"
-          }`}
-          style={{ backgroundColor: "#121319" }}
-        >
-          <div class='py-0 md:px-2 md:pt-4 w-full'>{children}</div>
+    <div class='min-h-screen overflow-x-clip' style={{ backgroundColor: "#121319" }}>
+      <Sidebar status={status} open={menuOpen} onClose={closeMenu} returnFocusRef={menuButtonRef} />
+      <div class='rail:pl-[220px]'>
+        <TopBar
+          status={status}
+          menuOpen={menuOpen}
+          onOpenMenu={openMenu}
+          menuButtonRef={menuButtonRef}
+        />
+        <main>
+          <div class='w-full px-3 pt-4 md:px-4 rail:px-6'>{children}</div>
         </main>
       </div>
-    </SidebarContext.Provider>
+    </div>
   );
+}
+
+function useMinerStatus(): MinerStatus {
+  const [status, setStatus] = useState<MinerStatus>(INITIAL_MINER_STATUS);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const load = async () => {
+      try {
+        const info = await getSystemInfo();
+        if (!cancelled) setStatus(toMinerStatus(info));
+      } catch (error) {
+        logger.error("Failed to fetch miner status for the nav:", error);
+        if (!cancelled) setStatus(toMinerStatus(null));
+      }
+    };
+
+    void load();
+    const interval = setInterval(() => void load(), STATUS_POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, []);
+
+  return status;
 }

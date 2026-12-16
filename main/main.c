@@ -18,11 +18,13 @@
 #include "adc.h"
 #include "nvs_device.h"
 #include "self_test.h"
+#include "factory_reset.h"
 #include "lvglDisplayBAP.h"
 #include "serial.h"
 #include "theme_api.h"
 #include "dataBase.h"
 #include "power_management_task.h"
+#include "statistics_task.h"
 
 static GlobalState GLOBAL_STATE = {
     .extranonce_str = NULL, 
@@ -53,6 +55,9 @@ void app_main(void)
         ESP_LOGE(TAG, "Failed to init NVS");
         return;
     }
+
+    // Keep a copy of the factory identity, and repair it if a reset was cut short
+    factory_reset_boot_check();
 
     //parse the NVS config into GLOBAL_STATE
     if (NVSDevice_parse_config(&GLOBAL_STATE) != ESP_OK) {
@@ -94,6 +99,7 @@ void app_main(void)
     
     xTaskCreate(SYSTEM_task, "SYSTEM_task", 4096, (void *) &GLOBAL_STATE, 3, NULL);
     xTaskCreate(POWER_MANAGEMENT_task, "power management", 8192, (void *) &GLOBAL_STATE, 10, NULL);
+    statistics_start(&GLOBAL_STATE);
 
     //start the API for AxeOS
     start_rest_server((void *) &GLOBAL_STATE);
