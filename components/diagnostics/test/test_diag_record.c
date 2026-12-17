@@ -109,6 +109,17 @@ TEST_CASE("fan: a slow or off fan is not a stall", "[diagnostics]")
     }
 }
 
+TEST_CASE("fan: low checks must be in a row", "[diagnostics]")
+{
+    diag_fan_t fan = {0};
+    TEST_ASSERT_FALSE(diag_fan_check(&fan, 60, 0));
+    TEST_ASSERT_FALSE(diag_fan_check(&fan, 60, 0));
+    TEST_ASSERT_FALSE(diag_fan_check(&fan, 0, 0)); // fan turned down: the run restarts
+    TEST_ASSERT_FALSE(diag_fan_check(&fan, 60, 0));
+    TEST_ASSERT_FALSE(diag_fan_check(&fan, 60, 0));
+    TEST_ASSERT_TRUE(diag_fan_check(&fan, 60, 0));
+}
+
 TEST_CASE("asic: counters add up and reset", "[diagnostics]")
 {
     asic_diag_reset();

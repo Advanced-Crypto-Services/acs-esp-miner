@@ -97,8 +97,12 @@ bool diag_fan_check(diag_fan_t * fan, uint16_t duty_pct, uint16_t rpm)
         fan->stalled = false;
         return false;
     }
-    if (duty_pct < DIAG_FAN_MIN_DUTY || fan->stalled) {
-        return false; // a fan that is meant to be slow or off, or a stall already counted
+    if (duty_pct < DIAG_FAN_MIN_DUTY) {
+        fan->low_checks = 0; // a fan that is meant to be slow or off; checks must be in a row
+        return false;
+    }
+    if (fan->stalled) {
+        return false; // a stall already counted
     }
     if (++fan->low_checks < DIAG_FAN_STALL_CHECKS) {
         return false;

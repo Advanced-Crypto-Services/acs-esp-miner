@@ -177,3 +177,11 @@ describe("toCsv", () => {
     );
   });
 });
+
+describe("restartsLabel", () => {
+  it("shows 8+ when the count reaches the starts the firmware keeps", async () => {
+    const { restartsLabel } = await import("../diagnostics");
+    expect(restartsLabel(3)).toBe("3");
+    expect(restartsLabel(8)).toBe("8+");
+  });
+});

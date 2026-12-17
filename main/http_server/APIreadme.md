@@ -197,7 +197,7 @@ Support and maintenance data that survives restarts and factory resets (NVS name
 }
 ```
 
-- `restarts24h`: boots in the last 24 hours. `null` until the clock is set (SNTP).
+- `restarts24h`: boots in the last 24 hours, counted from the newest 8 starts the miner keeps. So 8 means 8 or more. `null` until the clock is set (SNTP).
 - `restarts`: the newest 8 boots, newest first. `reason` is `powerOn` (power applied or restored), `software` (API restart, update, settings), `crash` (panic), `watchdog`, `brownout` (supply voltage too low), `other` or `unknown`. `at` is `null` when the clock was never set in that session. `previousRunSeconds` is how long the session before ran, as last saved (saves run every 10 minutes and on a software restart).
 - `lifetime.runSeconds`, `lifetime.asicErrors` and `fanStalls` save every 10 minutes, so a crash or power loss can lose up to 10 minutes of them.
 - `asicErrors`: `lowDiff` is a nonce below the chip's own difficulty (a wrong hash). `invalidJob` is a nonce for a job the firmware did not send. `rxInvalid` is a frame with a bad length or preamble. `uartError` is a UART driver error.

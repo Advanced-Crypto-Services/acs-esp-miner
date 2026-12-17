@@ -1,14 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { SUPPORT_URL } from "../../components/navigation";
-import {
-  fetchCriticalLogs,
-  fetchErrorLogs,
-  fetchRecentLogs,
-  getSystemInfo,
-  restartSystem,
-  type SystemInfo,
-} from "../../utils/api";
+import { getSystemInfo, restartSystem, type SystemInfo } from "../../utils/api";
 import { logger } from "../../utils/logger";
 import {
   activePool,
@@ -28,6 +21,7 @@ import {
   formatHours,
   faultSummary,
   reliabilityHealth,
+  restartsLabel,
   supportFileName,
   supportSummary,
   type Diagnostics,
@@ -375,9 +369,10 @@ async function downloadSupportFile(id: string) {
       getJson("/api/system/diagnostics"),
       getJson("/api/system/statistics"),
       getJson("/api/system/statistics/previous"),
-      fetchRecentLogs(100).catch((e: unknown) => ({ error: String(e) })),
-      fetchErrorLogs().catch((e: unknown) => ({ error: String(e) })),
-      fetchCriticalLogs().catch((e: unknown) => ({ error: String(e) })),
+      // Not fetchRecentLogs and friends: they turn a failed read into an empty log.
+      getJson("/api/logs/recent?limit=100"),
+      getJson("/api/logs/error"),
+      getJson("/api/logs/critical"),
     ]);
   const now = new Date();
   const file = buildSupportFile(
@@ -595,7 +590,7 @@ function ReliabilityCard({ info, diag, loaded }: Props & { loaded: boolean }) {
       <dl class='grid grid-cols-2 gap-2 md:grid-cols-3 rail:grid-cols-5'>
         <Stat
           label='Restarts 24 h'
-          value={diag?.restarts24h == null ? EMPTY : String(diag.restarts24h)}
+          value={diag?.restarts24h == null ? EMPTY : restartsLabel(diag.restarts24h)}
           detail={
             diag && diag.restarts24h == null
               ? "Clock not set yet"
@@ -684,7 +679,9 @@ function ReliabilityCard({ info, diag, loaded }: Props & { loaded: boolean }) {
           type='button'
           class={LINK}
           onClick={() =>
-            document.getElementById("history")?.scrollIntoView({ behavior: "smooth", block: "start" })
+            document
+              .getElementById("history")
+              ?.scrollIntoView({ behavior: "smooth", block: "start" })
           }
         >
           View history

@@ -56,6 +56,14 @@ export interface Diagnostics {
   lastCrash?: CrashSummary | null;
 }
 
+/** The firmware keeps the newest 8 starts, so it can count at most 8 restarts in 24 h. */
+export const RESTARTS_KEPT = 8;
+
+/** "8+" when the count reaches what the firmware keeps: there may have been more. */
+export function restartsLabel(count: number): string {
+  return count >= RESTARTS_KEPT ? `${RESTARTS_KEPT}+` : String(count);
+}
+
 /** GET /api/system/diagnostics. Firmware older than the endpoint answers 404: that gives null. */
 export async function fetchDiagnostics(): Promise<Diagnostics | null> {
   const response = await fetch("/api/system/diagnostics");
@@ -209,7 +217,10 @@ export function supportSummary(info: SystemInfo | null, diag: Diagnostics | null
   if (diag?.lifetime) {
     add("Run time", formatHours(diag.lifetime.runSeconds));
     add("Boots", diag.lifetime.boots);
-    add("Restarts in 24 h", diag.restarts24h ?? "clock not set");
+    add(
+      "Restarts in 24 h",
+      diag.restarts24h == null ? "clock not set" : restartsLabel(diag.restarts24h)
+    );
     add(
       "Crashes / watchdog / power dips",
       [
