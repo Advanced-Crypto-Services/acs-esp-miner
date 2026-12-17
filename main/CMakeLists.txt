@@ -25,6 +25,7 @@ SRCS
     "./bap/bap_uart.c"
     "./bap/bap_handlers.c"
     "./bap/bap_subscription.c"
+    "lvglDisplayBAP.c"
     "device_pins.c"
     "device_config.c"
     "setup_ble.c"

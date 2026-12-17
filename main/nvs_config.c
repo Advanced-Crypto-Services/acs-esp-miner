@@ -127,6 +127,9 @@ static Settings settings[NVS_CONFIG_COUNT] = {
     [NVS_CONFIG_TPS546_SYNC_CONFIG]                    = {.nvs_key_name = "tps546_sync",    .type = TYPE_U16},
     [NVS_CONFIG_TPS546_FREQUENCY]                      = {.nvs_key_name = "tps546_freq",    .type = TYPE_U16},
     [NVS_CONFIG_NOMINAL_VOLTAGE]                       = {.nvs_key_name = "nominal_voltage", .type = TYPE_U16},
+    // ACS keys (forward port)
+    [NVS_CONFIG_SERIAL_NUMBER]                         = {.nvs_key_name = "serialnumber",    .type = TYPE_STR,   .default_value = {.str = ""},                                          .min = 0,  .max = 32},
+    [NVS_CONFIG_AUTOTUNE_PRESET]                       = {.nvs_key_name = "preset",          .type = TYPE_STR,   .default_value = {.str = ""},                                          .min = 0,  .max = 32},
 };
 
 Settings *nvs_config_get_settings(NvsConfigKey key)

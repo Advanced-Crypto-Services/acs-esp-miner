@@ -21,6 +21,7 @@
 #include "self_test.h"
 #include "asic.h"
 #include "bap/bap.h"
+#include "lvglDisplayBAP.h"
 #include "device_config.h"
 #include "connect.h"
 #include "asic_reset.h"
@@ -182,11 +183,12 @@ void app_main(void)
     // Pre-cache partition descriptions and space usage percentage
     SYSTEM_init_partitions(&GLOBAL_STATE);
 
-    // Initialize BAP interface
-    esp_err_t bap_ret = BAP_init(&GLOBAL_STATE);
-    if (bap_ret != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to initialize BAP interface: %d", bap_ret);
-        // Continue anyway, as BAP is not critical for core functionality
+    // ACS: start the Touch display link (register protocol on UART2) instead
+    // of upstream's text BAP, which uses the same UART.
+    esp_err_t display_ret = ACS_DISPLAY_start(&GLOBAL_STATE);
+    if (display_ret != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to start the ACS display link: %s", esp_err_to_name(display_ret));
+        // Continue anyway: the miner works without the display
     }
 
     // While the device is still in setup mode (config AP up but no WiFi

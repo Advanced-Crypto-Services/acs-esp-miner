@@ -84,6 +84,10 @@ typedef enum {
     NVS_CONFIG_TPS546_SYNC_CONFIG,
     NVS_CONFIG_TPS546_FREQUENCY,
     NVS_CONFIG_NOMINAL_VOLTAGE,
+    // ACS keys (forward port). Names match the ACS v2.5.1-based firmware so
+    // values survive a network update.
+    NVS_CONFIG_SERIAL_NUMBER,
+    NVS_CONFIG_AUTOTUNE_PRESET,
     NVS_CONFIG_COUNT
 } NvsConfigKey;
 
