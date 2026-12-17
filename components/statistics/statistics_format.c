@@ -10,10 +10,10 @@
 #include <stdio.h>
 #include <string.h>
 
-const char * const STATISTICS_COLUMN_NAMES[STATISTICS_COLUMN_COUNT] = {"hashRate", "temp", "vrTemp", "power", "fanrpm"};
+const char * const STATISTICS_COLUMN_NAMES[STATISTICS_COLUMN_COUNT] = {"hashRate", "temp", "vrTemp", "power", "fanrpm", "asicErrors"};
 
 // Decimal places per column, in the order of STATISTICS_COLUMN_NAMES.
-static const int COLUMN_DECIMALS[STATISTICS_COLUMN_COUNT] = {2, 1, 1, 2, 0};
+static const int COLUMN_DECIMALS[STATISTICS_COLUMN_COUNT] = {2, 1, 1, 2, 0, 0};
 
 #define MAX_COLUMNS_QUERY 128
 
@@ -78,7 +78,8 @@ int statistics_format_labels(unsigned columns, char * out, size_t size)
 
 int statistics_format_row(const statistics_row_t * row, unsigned columns, char * out, size_t size)
 {
-    const float values[STATISTICS_COLUMN_COUNT] = {row->hashrate, row->asic_temp, row->vr_temp, row->power, (float) row->fan_rpm};
+    const float values[STATISTICS_COLUMN_COUNT] = {row->hashrate, row->asic_temp, row->vr_temp, row->power, (float) row->fan_rpm,
+                                                     (float) row->asic_errors};
 
     int len = 0;
     if (size > 0) {

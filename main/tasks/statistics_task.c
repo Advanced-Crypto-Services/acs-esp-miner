@@ -7,6 +7,8 @@
  */
 #include "statistics_task.h"
 
+#include "asic_diag.h"
+
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -60,9 +62,17 @@ static bool previous_checked;         // the file of the earlier session was rea
 static statistics_saved_t * previous; // NULL when the earlier session left no file
 static uint32_t overheat_uptime_s;    // when the last overheat stop was saved, 0 for none
 static uint32_t samples_since_save;
+static uint32_t asic_errors_before; // asic_diag_total() at the sample before
+// The timer and the save task can both call sample(); the error baseline must move once per call.
+static portMUX_TYPE asic_errors_lock = portMUX_INITIALIZER_UNLOCKED;
 
 static void sample(void * arg)
 {
+    taskENTER_CRITICAL(&asic_errors_lock);
+    const uint32_t asic_errors = asic_diag_total();
+    const uint32_t new_errors = asic_errors - asic_errors_before;
+    asic_errors_before = asic_errors;
+    taskEXIT_CRITICAL(&asic_errors_lock);
     const statistics_row_t row = {
         .uptime_s = (uint32_t) (esp_timer_get_time() / 1000000),
         .hashrate = (float) state->SYSTEM_MODULE.current_hashrate,
@@ -70,6 +80,7 @@ static void sample(void * arg)
         .vr_temp = state->POWER_MANAGEMENT_MODULE.vr_temp,
         .power = state->POWER_MANAGEMENT_MODULE.power,
         .fan_rpm = state->POWER_MANAGEMENT_MODULE.fan_rpm,
+        .asic_errors = (uint16_t) (new_errors > UINT16_MAX ? UINT16_MAX : new_errors),
     };
     if (xSemaphoreTake(buffer_mutex, pdMS_TO_TICKS(100)) != pdTRUE) {
         ESP_LOGW(TAG, "Buffer busy, sample skipped");

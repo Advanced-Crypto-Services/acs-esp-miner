@@ -110,6 +110,7 @@ Get the miner's recent history: one row per minute since boot, oldest first. The
 | `vrTemp` | °C | Voltage regulator temperature |
 | `power` | W | Power use |
 | `fanrpm` | RPM | Fan speed |
+| `asicErrors` | count | ASIC errors in the minute before the sample (see `/api/system/diagnostics`) |
 | `timestamp` | ms since boot | When the firmware took the sample. Always the last column |
 
 A value that the sensor could not read is `null`.
@@ -118,10 +119,10 @@ A value that the sensor could not read is `null`.
 ```json
 {
   "currentTimestamp": 5400000,
-  "labels": ["hashRate", "temp", "vrTemp", "power", "fanrpm", "timestamp"],
+  "labels": ["hashRate", "temp", "vrTemp", "power", "fanrpm", "asicErrors", "timestamp"],
   "statistics": [
-    [1021.40, 58.2, 61.0, 18.90, 4320, 60000],
-    [1018.70, 58.4, 61.2, 18.90, 4335, 120000]
+    [1021.40, 58.2, 61.0, 18.90, 4320, 0, 60000],
+    [1018.70, 58.4, 61.2, 18.90, 4335, 2, 120000]
   ]
 }
 ```
@@ -166,6 +167,42 @@ A restart or periodic save needs 10 rows or more. A shorter session keeps the ol
 - `statistics`: At most 60 rows, oldest first, always with every column. `timestamp` is milliseconds since the boot of that session. Wall-clock time of a row: `savedAt - savedUptimeSeconds + timestamp / 1000`.
 - Before a restart and at an overheat stop, the miner adds one more row at that moment.
 - On the old partition layout (no `data` partition), the files are in the `www` partition and a web UI update erases them.
+
+#### GET `/api/system/diagnostics`
+Support and maintenance data that survives restarts and factory resets (NVS namespace `diag`). It holds no password, Wi-Fi name or pool user.
+
+**Response Example:**
+```json
+{
+  "device": {"serialNumber": "...", "buildDate": "06052025", "boardVersion": "601", "deviceModel": "gamma", "asicModel": "BM1370", "asicCount": 1, "macAddr": "7C:DF:A1:00:00:00"},
+  "available": true,
+  "firmware": "v2.6.0",
+  "idfVersion": "v5.4",
+  "uptimeSeconds": 5400,
+  "clockSet": true,
+  "restarts24h": 2,
+  "lifetime": {
+    "boots": 41,
+    "runSeconds": 1296000,
+    "resetReasons": {"unknown": 0, "powerOn": 30, "software": 9, "crash": 1, "watchdog": 0, "brownout": 1, "other": 0},
+    "fanStalls": 0,
+    "overheatEvents": 0,
+    "asicErrors": {"lowDiff": 12, "invalidJob": 0, "rxInvalid": 3, "uartError": 0}
+  },
+  "session": {"asicErrors": {"lowDiff": 1, "invalidJob": 0, "rxInvalid": 0, "uartError": 0}, "fanStalled": false},
+  "restarts": [
+    {"reason": "software", "at": 1797460000, "previousRunSeconds": 86400, "firmware": "v2.6.0"}
+  ],
+  "lastCrash": {"task": "asic", "pc": "0x4201a2b4", "backtrace": ["0x4201a2b4", "0x42019f10"], "backtraceCorrupted": false, "elfSha256": "1a2b3c4d5e6f7a8b"}
+}
+```
+
+- `restarts24h`: boots in the last 24 hours, counted from the newest 8 starts the miner keeps. So 8 means 8 or more. `null` until the clock is set (SNTP).
+- `restarts`: the newest 8 boots, newest first. `reason` is `powerOn` (power applied or restored), `software` (API restart, update, settings), `crash` (panic), `watchdog`, `brownout` (supply voltage too low), `other` or `unknown`. `at` is `null` when the clock was never set in that session. `previousRunSeconds` is how long the session before ran, as last saved (saves run every 10 minutes and on a software restart).
+- `lifetime.runSeconds`, `lifetime.asicErrors` and `fanStalls` save every 10 minutes, so a crash or power loss can lose up to 10 minutes of them.
+- `asicErrors`: `lowDiff` is a nonce below the chip's own difficulty (a wrong hash). `invalidJob` is a nonce for a job the firmware did not send. `rxInvalid` is a frame with a bad length or preamble. `uartError` is a UART driver error.
+- A fan stall is a fan duty of 20% or more with under 200 RPM for 15 seconds.
+- `lastCrash`: the summary of the core dump in flash, or `null`. Decode the addresses with the ELF of the firmware whose SHA-256 starts with `elfSha256`. It stays until the next crash replaces it.
 
 ### System Configuration
 

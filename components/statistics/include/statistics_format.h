@@ -9,7 +9,7 @@
 
 #include "statistics_buffer.h"
 
-#define STATISTICS_COLUMN_COUNT 5
+#define STATISTICS_COLUMN_COUNT 6
 #define STATISTICS_ALL_COLUMNS ((1u << STATISTICS_COLUMN_COUNT) - 1u)
 
 /** Column names in output order. "timestamp" always follows them and is not listed. */

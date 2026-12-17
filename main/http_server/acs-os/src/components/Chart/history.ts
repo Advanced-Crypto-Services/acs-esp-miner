@@ -58,10 +58,17 @@ export function appendReading(
  * becomes whitespace, so time the page was closed shows as a gap, and the axis always spans
  * the full range.
  */
-export function toSeries(history: Reading[], now: number, rangeSeconds: number): SeriesPoint[] {
-  const slot = Math.max(1, Math.round(rangeSeconds / SLOTS_PER_RANGE));
+export function toSeries(
+  history: Reading[],
+  now: number,
+  rangeSeconds: number,
+  /** Data sampled once a minute passes 60, so a short range does not split it with gaps. */
+  minSlotSeconds = 1
+): SeriesPoint[] {
+  const slot = Math.max(minSlotSeconds, Math.round(rangeSeconds / SLOTS_PER_RANGE));
+  const slots = Math.ceil(rangeSeconds / slot);
   const last = Math.floor(now / slot) * slot;
-  const first = last - (SLOTS_PER_RANGE - 1) * slot;
+  const first = last - (Math.min(slots, SLOTS_PER_RANGE) - 1) * slot;
 
   const sums = new Map<number, { sum: number; count: number }>();
   for (const reading of history) {

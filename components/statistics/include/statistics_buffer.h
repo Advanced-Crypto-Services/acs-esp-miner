@@ -22,6 +22,7 @@ typedef struct
     float vr_temp;     // °C
     float power;       // W
     uint16_t fan_rpm;
+    uint16_t asic_errors; // ASIC errors counted during the minute before the sample (see asic_diag.h)
 } statistics_row_t;
 
 typedef struct

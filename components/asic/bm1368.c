@@ -2,6 +2,7 @@
 
 #include "crc.h"
 #include "global_state.h"
+#include "asic_diag.h"
 #include "serial.h"
 #include "utils.h"
 
@@ -382,6 +383,7 @@ asic_result * BM1368_receive_work(void)
 
     // handle response
     if (uart_err) {
+        asic_diag_count(ASIC_DIAG_UART_ERROR);
         ESP_LOGI(TAG, "UART Error in serial RX");
         return NULL;
     } else if (uart_timeout) {
@@ -395,6 +397,7 @@ asic_result * BM1368_receive_work(void)
 
     if (received != 11 || asic_response_buffer[0] != 0xAA || asic_response_buffer[1] != 0x55) {
         ESP_LOGE(TAG, "Serial RX invalid %i", received);
+        asic_diag_count(ASIC_DIAG_RX_INVALID);
         ESP_LOG_BUFFER_HEX(TAG, asic_response_buffer, received);
         SERIAL_clear_buffer();
         return NULL;
@@ -434,6 +437,7 @@ task_result * BM1368_proccess_work(void * pvParameters)
 
     if (GLOBAL_STATE->valid_jobs[job_id] == 0) {
         ESP_LOGE(TAG, "Invalid job found, 0x%02X", job_id);
+        asic_diag_count(ASIC_DIAG_INVALID_JOB);
         return NULL;
     }
 

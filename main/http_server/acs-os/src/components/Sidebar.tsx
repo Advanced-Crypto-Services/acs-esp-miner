@@ -4,7 +4,6 @@ import { useLocation } from "preact-iso";
 import {
   Activity,
   ArrowUpRight,
-  ChartBar,
   Download,
   Layers,
   LayoutGrid,
@@ -37,7 +36,6 @@ interface SidebarProps {
 const ICONS: Record<string, LucideIcon> = {
   "/": LayoutGrid,
   "/miners": Layers,
-  "/analytics": ChartBar,
   "/logs": Activity,
   "/pools": Link,
   "/wifi": Wifi,
