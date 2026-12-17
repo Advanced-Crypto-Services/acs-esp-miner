@@ -6,6 +6,12 @@
 #include "esp_vfs.h"
 #include "theme_api.h"
 #include "nvs_config.h"
+#include "diagnostics.h"
+#include "log_context.h"
+#include "log_util.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include <inttypes.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -35,6 +41,23 @@ static partition_layout_t current_layout;
 static char themes_dir[32];
 static char logs_dir[32];
 static const char* data_dir = NULL; // set when the data folder is ready for files
+
+static SemaphoreHandle_t log_mutex; // one writer at a time: each write reads and rewrites a file
+static uint32_t log_seq;            // event number in this boot
+
+static bool log_lock(void) {
+    if (log_mutex == NULL) {
+        return true; // before dataBase_init_logs: the files do not exist yet, so the write fails cleanly
+    }
+    return xSemaphoreTake(log_mutex, pdMS_TO_TICKS(2000)) == pdTRUE;
+}
+
+static void log_unlock(void) {
+    if (log_mutex != NULL) {
+        xSemaphoreGive(log_mutex);
+    }
+}
+
 
 // Helper function to get file path based on partition layout
 static void get_file_path(const char* base_dir, const char* filename, char* full_path, size_t max_len) {
@@ -238,7 +261,7 @@ esp_err_t dataBase_init_themes(void) {
             "THEME_SOLO_MINING_CO"
         };
         
-        for (int i = 0; i < 6; i++) {
+        for (size_t i = 0; i < sizeof(theme_names) / sizeof(theme_names[0]); i++) { // was 6: read past the array
             cJSON_AddItemToArray(themes_array, cJSON_CreateString(theme_names[i]));
         }
         
@@ -324,6 +347,9 @@ esp_err_t dataBase_get_available_themes(cJSON** themes_json) {
 
 // Initialize logs database
 esp_err_t dataBase_init_logs(void) {
+    if (log_mutex == NULL) {
+        log_mutex = xSemaphoreCreateMutex();
+    }
     // Create logs directory if it doesn't exist
     if (mkdir(logs_dir, 0755) != 0) {
         // Directory might already exist, which is fine
@@ -361,88 +387,114 @@ esp_err_t dataBase_init_logs(void) {
     return ESP_OK;
 }
 
-// Log an event
-esp_err_t dataBase_log_event(const char* event_type, const char* level, const char* message, const char* data) {
-    char recent_logs_path[128];
-    get_file_path(logs_dir, RECENT_LOGS_FILE, recent_logs_path, sizeof(recent_logs_path));
-    
-    cJSON* root;
-    esp_err_t ret = dataBase_read_json_file(recent_logs_path, &root);
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to read recent logs file");
-        return ret;
-    }
-    
-    cJSON* events_array = cJSON_GetObjectItem(root, "events");
-    if (!cJSON_IsArray(events_array)) {
-        ESP_LOGE(TAG, "Events array not found in logs file");
-        cJSON_Delete(root);
-        return ESP_FAIL;
-    }
-    
-    // Create new event
-    cJSON* new_event = cJSON_CreateObject();
-    time_t now;
-    time(&now);
-    cJSON_AddNumberToObject(new_event, "timestamp", now);
-    cJSON_AddStringToObject(new_event, "type", event_type);
-    cJSON_AddStringToObject(new_event, "level", level);
-    cJSON_AddStringToObject(new_event, "message", message);
-    
+// Event log limits. Each event is about 400 bytes with its context, so the three files
+// stay under 200 KB of the 1 MB data partition.
+#define RECENT_LOGS_MAX 100
+#define ERROR_LOGS_MAX 200
+#define CRITICAL_LOGS_MAX 100
+
+// Build one event: when (wall clock, boot, uptime), what (type, level, message, data) and the
+// miner's state at that moment (ctx).
+static cJSON* build_event(const char* event_type, const char* level, const char* message, const char* data, time_t now) {
+    cJSON* event = cJSON_CreateObject();
+    cJSON_AddNumberToObject(event, "timestamp", now);
+    cJSON_AddNumberToObject(event, "boot", diagnostics_boot_number());
+    cJSON_AddNumberToObject(event, "seq", ++log_seq);
+    cJSON_AddNumberToObject(event, "uptime", (double) (esp_timer_get_time() / 1000000));
+    cJSON_AddStringToObject(event, "type", event_type ? event_type : "system");
+    cJSON_AddStringToObject(event, "level", level);
+    cJSON_AddStringToObject(event, "message", message ? message : "");
     if (data && strlen(data) > 0) {
         cJSON* data_json = cJSON_Parse(data);
         if (data_json) {
-            cJSON_AddItemToObject(new_event, "data", data_json);
+            cJSON_AddItemToObject(event, "data", data_json);
         } else {
-            cJSON_AddStringToObject(new_event, "data", data);
+            cJSON_AddStringToObject(event, "data", data);
         }
     }
-    
-    // Add to events array
-    cJSON_AddItemToArray(events_array, new_event);
-    
-    // Update current count
-    cJSON* current_count = cJSON_GetObjectItem(root, "currentCount");
-    if (cJSON_IsNumber(current_count)) {
-        current_count->valueint++;
+    log_context_add(event);
+    return event;
+}
+
+// Add a copy of `event` to a log file and keep the newest `max_items`.
+// `total_key` and `last_key` (may be NULL) count all events and keep the last time.
+static esp_err_t append_event(const char* file_name, const char* array_key, const cJSON* event, int max_items,
+                              const char* total_key, const char* last_key, time_t now) {
+    char path[128];
+    get_file_path(logs_dir, file_name, path, sizeof(path));
+
+    cJSON* root;
+    esp_err_t ret = dataBase_read_json_file(path, &root);
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to read %s", file_name);
+        return ret;
     }
-    
-    // Check if we need to trim (keep max 100 events)
-    int array_size = cJSON_GetArraySize(events_array);
-    if (array_size > 100) {
-        // Remove oldest event
-        cJSON_DeleteItemFromArray(events_array, 0);
-        if (cJSON_IsNumber(current_count)) {
-            current_count->valueint--;
+    cJSON* array = cJSON_GetObjectItem(root, array_key);
+    if (!cJSON_IsArray(array)) {
+        ESP_LOGE(TAG, "No %s array in %s", array_key, file_name);
+        cJSON_Delete(root);
+        return ESP_FAIL;
+    }
+    cJSON_AddItemToArray(array, cJSON_Duplicate(event, 1));
+    while (cJSON_GetArraySize(array) > max_items) {
+        cJSON_DeleteItemFromArray(array, 0);
+    }
+
+    // cJSON prints valuedouble, so counters change through cJSON_SetNumberValue.
+    cJSON* count = cJSON_GetObjectItem(root, "currentCount");
+    if (cJSON_IsNumber(count)) {
+        cJSON_SetNumberValue(count, cJSON_GetArraySize(array));
+    }
+    if (total_key) {
+        cJSON* total = cJSON_GetObjectItem(root, total_key);
+        if (cJSON_IsNumber(total)) {
+            cJSON_SetNumberValue(total, total->valuedouble + 1);
+        } else {
+            cJSON_AddNumberToObject(root, total_key, 1);
         }
     }
-    
-    // Write back to file
-    ret = dataBase_write_json_file(recent_logs_path, root);
+    if (last_key) {
+        cJSON* last = cJSON_GetObjectItem(root, last_key);
+        if (cJSON_IsNumber(last)) {
+            cJSON_SetNumberValue(last, now);
+        } else {
+            cJSON_AddNumberToObject(root, last_key, now);
+        }
+    }
+
+    ret = dataBase_write_json_file(path, root);
     cJSON_Delete(root);
-    
-    if (ret == ESP_OK) {
-        ESP_LOGI(TAG, "Event logged: %s - %s", event_type, message);
-    } else {
-        ESP_LOGE(TAG, "Failed to write event log");
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to write %s", file_name);
     }
-    
-    // Also log to error logs if level is error or critical
-    if (strcmp(level, "error") == 0 || strcmp(level, "critical") == 0) {
-        esp_err_t error_ret = dataBase_log_error(event_type, level, message, data);
-        if (error_ret != ESP_OK) {
+    return ret;
+}
+
+// Log an event. One entry per thing that happened, with the miner's state attached
+// (log_context.c), so support can read the cause without a second lookup.
+esp_err_t dataBase_log_event(const char* event_type, const char* level, const char* message, const char* data) {
+    const char* lvl = log_level_normalize(level);
+    if (!log_lock()) {
+        return ESP_ERR_TIMEOUT;
+    }
+    time_t now;
+    time(&now);
+    cJSON* event = build_event(event_type, lvl, message, data, now);
+    esp_err_t ret = append_event(RECENT_LOGS_FILE, "events", event, RECENT_LOGS_MAX, NULL, NULL, now);
+    if (strcmp(lvl, "error") == 0 || strcmp(lvl, "critical") == 0) {
+        if (append_event(ERROR_LOGS_FILE, "errors", event, ERROR_LOGS_MAX, "totalErrors", "lastError", now) != ESP_OK) {
             ESP_LOGW(TAG, "Failed to log to error logs");
         }
     }
-    
-    // Also log to critical logs if level is critical
-    if (strcmp(level, "critical") == 0) {
-        esp_err_t critical_ret = dataBase_log_critical(event_type, level, message, data);
-        if (critical_ret != ESP_OK) {
+    if (strcmp(lvl, "critical") == 0) {
+        if (append_event(CRITICAL_LOGS_FILE, "critical", event, CRITICAL_LOGS_MAX, "totalCritical", "lastCritical", now) != ESP_OK) {
             ESP_LOGW(TAG, "Failed to log to critical logs");
         }
     }
-    
+    ESP_LOGI(TAG, "event boot=%" PRIu32 " seq=%" PRIu32 " %s/%s: %s%s", diagnostics_boot_number(), log_seq,
+             event_type ? event_type : "system", lvl, message ? message : "", ret == ESP_OK ? "" : " (not saved)");
+    cJSON_Delete(event);
+    log_unlock();
     return ret;
 }
 
@@ -504,7 +556,7 @@ esp_err_t dataBase_init_error_logs(void) {
         cJSON* root = cJSON_CreateObject();
         cJSON_AddNumberToObject(root, "totalErrors", 0);
         cJSON_AddNumberToObject(root, "lastError", 0);
-        cJSON_AddStringToObject(root, "description", "Persistent error logs - no automatic rotation");
+        cJSON_AddStringToObject(root, "description", "Persistent error logs - newest 200 kept");
         
         cJSON* errors_array = cJSON_CreateArray();
         cJSON_AddItemToObject(root, "errors", errors_array);
@@ -526,65 +578,15 @@ esp_err_t dataBase_init_error_logs(void) {
 
 // Log an error event (persistent)
 esp_err_t dataBase_log_error(const char* event_type, const char* level, const char* message, const char* data) {
-    char error_logs_path[128];
-    get_file_path(logs_dir, ERROR_LOGS_FILE, error_logs_path, sizeof(error_logs_path));
-    
-    cJSON* root;
-    esp_err_t ret = dataBase_read_json_file(error_logs_path, &root);
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to read error logs file");
-        return ret;
+    if (!log_lock()) {
+        return ESP_ERR_TIMEOUT;
     }
-    
-    cJSON* errors_array = cJSON_GetObjectItem(root, "errors");
-    if (!cJSON_IsArray(errors_array)) {
-        ESP_LOGE(TAG, "Errors array not found in error logs file");
-        cJSON_Delete(root);
-        return ESP_FAIL;
-    }
-    
-    // Create new error event
-    cJSON* new_error = cJSON_CreateObject();
     time_t now;
     time(&now);
-    cJSON_AddNumberToObject(new_error, "timestamp", now);
-    cJSON_AddStringToObject(new_error, "type", event_type);
-    cJSON_AddStringToObject(new_error, "level", level);
-    cJSON_AddStringToObject(new_error, "message", message);
-    
-    if (data && strlen(data) > 0) {
-        cJSON* data_json = cJSON_Parse(data);
-        if (data_json) {
-            cJSON_AddItemToObject(new_error, "data", data_json);
-        } else {
-            cJSON_AddStringToObject(new_error, "data", data);
-        }
-    }
-    
-    // Add to errors array
-    cJSON_AddItemToArray(errors_array, new_error);
-    
-    // Update total count and last error timestamp
-    cJSON* total_errors = cJSON_GetObjectItem(root, "totalErrors");
-    if (cJSON_IsNumber(total_errors)) {
-        total_errors->valueint++;
-    }
-    
-    cJSON* last_error = cJSON_GetObjectItem(root, "lastError");
-    if (cJSON_IsNumber(last_error)) {
-        last_error->valueint = now;
-    }
-    
-    // Write back to file (no size limit - persistent storage)
-    ret = dataBase_write_json_file(error_logs_path, root);
-    cJSON_Delete(root);
-    
-    if (ret == ESP_OK) {
-        ESP_LOGI(TAG, "Error logged: %s - %s", event_type, message);
-    } else {
-        ESP_LOGE(TAG, "Failed to write error log");
-    }
-    
+    cJSON* event = build_event(event_type, log_level_normalize(level), message, data, now);
+    esp_err_t ret = append_event(ERROR_LOGS_FILE, "errors", event, ERROR_LOGS_MAX, "totalErrors", "lastError", now);
+    cJSON_Delete(event);
+    log_unlock();
     return ret;
 }
 
@@ -638,12 +640,17 @@ esp_err_t dataBase_clear_error_logs(void) {
     cJSON* root = cJSON_CreateObject();
     cJSON_AddNumberToObject(root, "totalErrors", 0);
     cJSON_AddNumberToObject(root, "lastError", 0);
-    cJSON_AddStringToObject(root, "description", "Persistent error logs - no automatic rotation");
+    cJSON_AddStringToObject(root, "description", "Persistent error logs - newest 200 kept");
     
     cJSON* errors_array = cJSON_CreateArray();
     cJSON_AddItemToObject(root, "errors", errors_array);
     
+    if (!log_lock()) {
+        cJSON_Delete(root);
+        return ESP_ERR_TIMEOUT;
+    }
     esp_err_t ret = dataBase_write_json_file(error_logs_path, root);
+    log_unlock();
     cJSON_Delete(root);
     
     if (ret == ESP_OK) {
@@ -674,7 +681,7 @@ esp_err_t dataBase_init_critical_logs(void) {
         cJSON* root = cJSON_CreateObject();
         cJSON_AddNumberToObject(root, "totalCritical", 0);
         cJSON_AddNumberToObject(root, "lastCritical", 0);
-        cJSON_AddStringToObject(root, "description", "Persistent critical logs - no automatic rotation");
+        cJSON_AddStringToObject(root, "description", "Persistent critical logs - newest 100 kept");
         
         cJSON* critical_array = cJSON_CreateArray();
         cJSON_AddItemToObject(root, "critical", critical_array);
@@ -696,65 +703,15 @@ esp_err_t dataBase_init_critical_logs(void) {
 
 // Log a critical event (persistent)
 esp_err_t dataBase_log_critical(const char* event_type, const char* level, const char* message, const char* data) {
-    char critical_logs_path[128];
-    get_file_path(logs_dir, CRITICAL_LOGS_FILE, critical_logs_path, sizeof(critical_logs_path));
-    
-    cJSON* root;
-    esp_err_t ret = dataBase_read_json_file(critical_logs_path, &root);
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to read critical logs file");
-        return ret;
+    if (!log_lock()) {
+        return ESP_ERR_TIMEOUT;
     }
-    
-    cJSON* critical_array = cJSON_GetObjectItem(root, "critical");
-    if (!cJSON_IsArray(critical_array)) {
-        ESP_LOGE(TAG, "Critical array not found in critical logs file");
-        cJSON_Delete(root);
-        return ESP_FAIL;
-    }
-    
-    // Create new critical event
-    cJSON* new_critical = cJSON_CreateObject();
     time_t now;
     time(&now);
-    cJSON_AddNumberToObject(new_critical, "timestamp", now);
-    cJSON_AddStringToObject(new_critical, "type", event_type);
-    cJSON_AddStringToObject(new_critical, "level", level);
-    cJSON_AddStringToObject(new_critical, "message", message);
-    
-    if (data && strlen(data) > 0) {
-        cJSON* data_json = cJSON_Parse(data);
-        if (data_json) {
-            cJSON_AddItemToObject(new_critical, "data", data_json);
-        } else {
-            cJSON_AddStringToObject(new_critical, "data", data);
-        }
-    }
-    
-    // Add to critical array
-    cJSON_AddItemToArray(critical_array, new_critical);
-    
-    // Update total count and last critical timestamp
-    cJSON* total_critical = cJSON_GetObjectItem(root, "totalCritical");
-    if (cJSON_IsNumber(total_critical)) {
-        total_critical->valueint++;
-    }
-    
-    cJSON* last_critical = cJSON_GetObjectItem(root, "lastCritical");
-    if (cJSON_IsNumber(last_critical)) {
-        last_critical->valueint = now;
-    }
-    
-    // Write back to file (no size limit - persistent storage)
-    ret = dataBase_write_json_file(critical_logs_path, root);
-    cJSON_Delete(root);
-    
-    if (ret == ESP_OK) {
-        ESP_LOGI(TAG, "Critical event logged: %s - %s", event_type, message);
-    } else {
-        ESP_LOGE(TAG, "Failed to write critical log");
-    }
-    
+    cJSON* event = build_event(event_type, log_level_normalize(level), message, data, now);
+    esp_err_t ret = append_event(CRITICAL_LOGS_FILE, "critical", event, CRITICAL_LOGS_MAX, "totalCritical", "lastCritical", now);
+    cJSON_Delete(event);
+    log_unlock();
     return ret;
 }
 
@@ -808,12 +765,17 @@ esp_err_t dataBase_clear_critical_logs(void) {
     cJSON* root = cJSON_CreateObject();
     cJSON_AddNumberToObject(root, "totalCritical", 0);
     cJSON_AddNumberToObject(root, "lastCritical", 0);
-    cJSON_AddStringToObject(root, "description", "Persistent critical logs - no automatic rotation");
+    cJSON_AddStringToObject(root, "description", "Persistent critical logs - newest 100 kept");
     
     cJSON* critical_array = cJSON_CreateArray();
     cJSON_AddItemToObject(root, "critical", critical_array);
     
+    if (!log_lock()) {
+        cJSON_Delete(root);
+        return ESP_ERR_TIMEOUT;
+    }
     esp_err_t ret = dataBase_write_json_file(critical_logs_path, root);
+    log_unlock();
     cJSON_Delete(root);
     
     if (ret == ESP_OK) {

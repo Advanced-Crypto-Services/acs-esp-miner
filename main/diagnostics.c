@@ -155,6 +155,11 @@ static void check_task(void * arg)
     }
 }
 
+uint32_t diagnostics_boot_number(void)
+{
+    return record.boots;
+}
+
 void diagnostics_start(GlobalState * global_state)
 {
     if (started) {

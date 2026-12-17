@@ -3,6 +3,7 @@
 #include "recovery_page.h"
 #include "theme_api.h"  // Add theme API include
 #include "dataBase.h"  // Add database API include
+#include "log_util.h"
 #include "cJSON.h"
 #include "esp_chip_info.h"
 #include "esp_http_server.h"
@@ -1276,6 +1277,7 @@ esp_err_t POST_OTA_update(httpd_req_t * req)
 
 #define MAX_LOG_BUFFER_SIZE 1024  // Define maximum log message size
 static char log_buffer[MAX_LOG_BUFFER_SIZE];  // Pre-allocated buffer for log messages
+static char log_masked[MAX_LOG_BUFFER_SIZE];  // log_buffer with secrets hidden
 
 int log_to_queue(const char * format, va_list args)
 {
@@ -1300,15 +1302,18 @@ int log_to_queue(const char * format, va_list args)
         }
     }
 
+    // Hide pool users and passwords before the line leaves the device (log_util.c)
+    len = log_mask_secrets(log_buffer, log_masked, MAX_LOG_BUFFER_SIZE);
+
     // Print to standard output
-    printf("%s", log_buffer);
+    printf("%s", log_masked);
 
     // Create a copy of the message for the queue
     char *queue_message = pvPortMalloc(len + 1);
     if (queue_message == NULL) {
         return 0;  // Memory allocation failed
     }
-    strncpy(queue_message, log_buffer, len);
+    strncpy(queue_message, log_masked, len);
     queue_message[len] = '\0';
 
     if (xQueueSendToBack(log_queue, (void*)&queue_message, (TickType_t) 0) != pdPASS) {
