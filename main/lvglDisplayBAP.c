@@ -19,6 +19,7 @@
 #include "i2c_bitaxe.h"
 #include "global_state.h"
 #include "lvglDisplayBAP.h"
+#include "acs_compat.h"
 #include "factory_reset.h"
 #include "acs_presets.h"
 #include "system.h"
@@ -178,44 +179,25 @@ static esp_err_t SERIAL_init_BAP(void)
     return uart_driver_install(ACS_DISPLAY_UART, ACS_DISPLAY_BUF_SIZE * 2, ACS_DISPLAY_BUF_SIZE * 2, 0, NULL, 0);
 }
 
-// Write one field of the pool at `index` (upstream keeps each pool as a JSON
-// string in NVS). The display sends URL, port, user and password separately.
-static bool set_pool_field(uint16_t index, const char *key, const char *str_value, int num_value)
-{
-    char *json = nvs_config_get_string_indexed(NVS_CONFIG_POOL, index);
-    cJSON *root = (json != NULL && json[0] != '\0') ? cJSON_Parse(json) : NULL;
-    free(json);
-    if (root == NULL) root = cJSON_CreateObject();
-    if (root == NULL) return false;
+// ACS display theme presets. The index is stored in NVS key "themename",
+// as in the ACS v2.5.1 firmware, so units keep their theme after the update.
+static const char *const ACS_THEMES[] = {
+    "THEME_ACS_DEFAULT", "THEME_BITAXE_RED", "THEME_BLOCKSTREAM_JADE",
+    "THEME_BLOCKSTREAM_BLUE", "THEME_SOLO_SATOSHI", "THEME_SOLO_MINING_CO",
+};
+#define ACS_THEME_COUNT (sizeof(ACS_THEMES) / sizeof(ACS_THEMES[0]))
 
-    cJSON_DeleteItemFromObject(root, key);
-    cJSON *item = str_value != NULL ? cJSON_CreateString(str_value) : cJSON_CreateNumber(num_value);
-    if (item == NULL || !cJSON_AddItemToObject(root, key, item)) {
-        cJSON_Delete(item);
-        cJSON_Delete(root);
-        return false;
-    }
-    char *out = cJSON_PrintUnformatted(root);
-    cJSON_Delete(root);
-    if (out == NULL) return false;
-    nvs_config_set_string_indexed(NVS_CONFIG_POOL, index, out);
-    free(out);
-    return true;
+static const char *acs_theme_name(uint16_t index)
+{
+    return index < ACS_THEME_COUNT ? ACS_THEMES[index] : ACS_THEMES[0];
 }
 
-// The display sends a bare host name. A stratum+tcp:// or stratum+tls:// prefix
-// also sets TLS off or on, as upstream's BLE setup does.
-static bool set_pool_url(uint16_t index, const char *url)
+static bool acs_theme_from_name(const char *name, uint16_t *index)
 {
-    const char *host = url;
-    if (strncasecmp(host, "stratum+tcp://", 14) == 0) {
-        host += 14;
-        if (!set_pool_field(index, "stratumTLS", NULL, DISABLED)) return false;
-    } else if (strncasecmp(host, "stratum+tls://", 14) == 0 || strncasecmp(host, "stratum+ssl://", 14) == 0) {
-        host += 14;
-        if (!set_pool_field(index, "stratumTLS", NULL, BUNDLED_CRT)) return false;
+    for (uint16_t i = 0; i < ACS_THEME_COUNT; i++) {
+        if (strcmp(ACS_THEMES[i], name) == 0) { *index = i; return true; }
     }
-    return set_pool_field(index, "stratumURL", host, 0);
+    return false;
 }
 
 static const PoolConfig *pool_at(SystemModule *module, uint16_t index)
@@ -535,7 +517,9 @@ esp_err_t lvglUpdateDisplayDeviceStatusBAP(GlobalState *GLOBAL_STATE)
     if (ret != ESP_OK) return ret;
 
     // LVGL_REG_THEME_CURRENT 0x73
-    // TODO(forward port step 3): send the ACS theme preset once theme_api is ported.
+    const char *themeCurrent = acs_theme_name(nvs_config_get_u16(NVS_CONFIG_THEME_NAME));
+    ret = sendRegisterDataBAP(LVGL_REG_THEME_CURRENT, themeCurrent, strlen(themeCurrent));
+    if (ret != ESP_OK) return ret;
 
     // LVGL_REG_THEMES_AVAILABLE 0x74
 
@@ -667,13 +651,13 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                             break;
                         }
                         ESP_LOGI("Serial BAP", "URL: %s", url);
-                        bap_ack = set_pool_url(nvs_config_get_u16(NVS_CONFIG_PRIMARY_POOL_INDEX), url);
+                        bap_ack = acs_pool_set_url(GLOBAL_STATE, nvs_config_get_u16(NVS_CONFIG_PRIMARY_POOL_INDEX), url);
                         break;
                     }
                 case LVGL_REG_SETTINGS_STRATUM_PORT_MAIN:
                     ESP_LOGI("Serial BAP", "Received stratum port main");
                     ESP_LOGI("Serial BAP", "Port: %d", buf[4] * 256 + buf[5]);
-                    bap_ack = set_pool_field(nvs_config_get_u16(NVS_CONFIG_PRIMARY_POOL_INDEX), "stratumPort", NULL, buf[4] * 256 + buf[5]);
+                    bap_ack = acs_pool_set_field(GLOBAL_STATE, nvs_config_get_u16(NVS_CONFIG_PRIMARY_POOL_INDEX), "stratumPort", NULL, buf[4] * 256 + buf[5]);
                     break;
                 case LVGL_REG_SETTINGS_STRATUM_USER_MAIN:
                     {
@@ -686,7 +670,7 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                             break;
                         }
                         ESP_LOGI("Serial BAP", "User: %s", user);
-                        bap_ack = set_pool_field(nvs_config_get_u16(NVS_CONFIG_PRIMARY_POOL_INDEX), "stratumUser", user, 0);
+                        bap_ack = acs_pool_set_field(GLOBAL_STATE, nvs_config_get_u16(NVS_CONFIG_PRIMARY_POOL_INDEX), "stratumUser", user, 0);
                         break;
                     }
                 case LVGL_REG_SETTINGS_STRATUM_PASSWORD_MAIN:
@@ -699,7 +683,7 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                             bap_ack = false;
                             break;
                         }
-                        bap_ack = set_pool_field(nvs_config_get_u16(NVS_CONFIG_PRIMARY_POOL_INDEX), "stratumPassword", password, 0);
+                        bap_ack = acs_pool_set_field(GLOBAL_STATE, nvs_config_get_u16(NVS_CONFIG_PRIMARY_POOL_INDEX), "stratumPassword", password, 0);
                         break;
                     }
                 case LVGL_REG_SETTINGS_STRATUM_URL_FALLBACK:
@@ -713,13 +697,13 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                             break;
                         }
                         ESP_LOGI("Serial BAP", "URL: %s", url);
-                        bap_ack = set_pool_url(nvs_config_get_u16(NVS_CONFIG_SECONDARY_POOL_INDEX), url);
+                        bap_ack = acs_pool_set_url(GLOBAL_STATE, nvs_config_get_u16(NVS_CONFIG_SECONDARY_POOL_INDEX), url);
                         break;
                     }
                 case LVGL_REG_SETTINGS_STRATUM_PORT_FALLBACK:
                     ESP_LOGI("Serial BAP", "Received stratum port fallback");
                     ESP_LOGI("Serial BAP", "Port: %d", buf[4] * 256 + buf[5]);
-                    bap_ack = set_pool_field(nvs_config_get_u16(NVS_CONFIG_SECONDARY_POOL_INDEX), "stratumPort", NULL, buf[4] * 256 + buf[5]);
+                    bap_ack = acs_pool_set_field(GLOBAL_STATE, nvs_config_get_u16(NVS_CONFIG_SECONDARY_POOL_INDEX), "stratumPort", NULL, buf[4] * 256 + buf[5]);
                     break;
                 case LVGL_REG_SETTINGS_STRATUM_USER_FALLBACK:
                     {
@@ -732,7 +716,7 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                             break;
                         }
                         ESP_LOGI("Serial BAP", "User: %s", user);
-                        bap_ack = set_pool_field(nvs_config_get_u16(NVS_CONFIG_SECONDARY_POOL_INDEX), "stratumUser", user, 0);
+                        bap_ack = acs_pool_set_field(GLOBAL_STATE, nvs_config_get_u16(NVS_CONFIG_SECONDARY_POOL_INDEX), "stratumUser", user, 0);
                         break;
                     }
                 case LVGL_REG_SETTINGS_STRATUM_PASSWORD_FALLBACK:
@@ -745,7 +729,7 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                             bap_ack = false;
                             break;
                         }
-                        bap_ack = set_pool_field(nvs_config_get_u16(NVS_CONFIG_SECONDARY_POOL_INDEX), "stratumPassword", password, 0);
+                        bap_ack = acs_pool_set_field(GLOBAL_STATE, nvs_config_get_u16(NVS_CONFIG_SECONDARY_POOL_INDEX), "stratumPassword", password, 0);
                         break;
                     }
                 case LVGL_REG_SETTINGS_ASIC_VOLTAGE:
@@ -793,9 +777,13 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                 case LVGL_REG_SPECIAL_THEME:
                     ESP_LOGI("Serial BAP", "Received theme");
                     ESP_LOGI("Serial BAP", "RAW HEX: %02X", buf[4]);
-                    // TODO(forward port step 3): ACS theme presets.
-                    ESP_LOGW("Serial BAP", "Theme change not ported yet");
-                    bap_ack = false;
+                    if (buf[4] < ACS_THEME_COUNT) {
+                        nvs_config_set_u16(NVS_CONFIG_THEME_NAME, buf[4]);
+                        ESP_LOGI("Serial BAP", "Theme: %s", acs_theme_name(buf[4]));
+                    } else {
+                        ESP_LOGW("Serial BAP", "Unknown theme index %u", buf[4]);
+                        bap_ack = false;
+                    }
                     break;
                 case LVGL_REG_SPECIAL_PRESET:
                     ESP_LOGI("Serial BAP", "Received preset");
@@ -847,8 +835,14 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                         bap_ack = false;
                         break;
                     }
-                    ESP_LOGW("Serial BAP", "Theme %s not applied: theme presets not ported yet", themeName);
-                    bap_ack = false;
+                    uint16_t themeIndex;
+                    if (acs_theme_from_name(themeName, &themeIndex)) {
+                        nvs_config_set_u16(NVS_CONFIG_THEME_NAME, themeIndex);
+                        ESP_LOGI("Serial BAP", "Theme: %s", themeName);
+                    } else {
+                        ESP_LOGW("Serial BAP", "Unknown theme %s", themeName);
+                        bap_ack = false;
+                    }
                     break;
                 default:
                         ESP_LOGI("Serial BAP", "Received unknown register");

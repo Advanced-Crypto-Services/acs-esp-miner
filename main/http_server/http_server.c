@@ -44,6 +44,7 @@
 #include "websocket_log.h"
 #include "websocket_api.h"
 #include "system_api_json.h"
+#include "acs_compat.h"
 #include "log_buffer.h"
 #include "cjson_utils.h"
 #include "utils.h"
@@ -1080,7 +1081,7 @@ static esp_err_t PATCH_update_settings(httpd_req_t * req)
     free(current_hostname);
 
     char *redirect_url = NULL;
-    if (!check_settings_and_update(root, &redirect_url)) {
+    if (!acs_compat_patch(GLOBAL_STATE, root) || !check_settings_and_update(root, &redirect_url)) {
         cJSON_Delete(root);
         if (redirect_url) {
             free(redirect_url);
@@ -1438,6 +1439,7 @@ static esp_err_t GET_system_info(httpd_req_t * req)
     }
 
     cJSON * root = system_api_get_full_json(GLOBAL_STATE);
+    acs_compat_info(root);
 
     // Add mDNS-specific fields on top of the base system info
     char * hostname_base = nvs_config_get_string(NVS_CONFIG_HOSTNAME);
