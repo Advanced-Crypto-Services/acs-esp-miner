@@ -38,6 +38,8 @@
 #include "mdns.h"
 #include "http_server.h"
 #include "embedded_web_ui.h"
+#include "factory_reset.h"
+#include "lvglDisplayBAP.h"
 #include "websocket.h"
 #include "websocket_log.h"
 #include "websocket_api.h"
@@ -1154,6 +1156,50 @@ static esp_err_t POST_identify(httpd_req_t * req)
     return res;
 }
 
+/*
+ * ACS: POST /api/system/factory-reset  body: {"confirm":"factory-reset"}
+ * Clears all owner settings (Wi-Fi, pools, address, hostname, stats), keeps
+ * the factory identity, tells the display to wipe itself, then restarts.
+ * The unit comes back in first-start setup with its setup hotspot on.
+ */
+static esp_err_t POST_factory_reset(httpd_req_t * req)
+{
+    if (is_network_allowed(req) != ESP_OK) {
+        ESP_LOGW(TAG, "Unauthorized factory reset attempt");
+        return httpd_resp_send_err(req, HTTPD_401_UNAUTHORIZED, "Unauthorized");
+    }
+    if (set_cors_headers(req) != ESP_OK) {
+        httpd_resp_send_500(req);
+        return ESP_OK;
+    }
+
+    // Require an explicit confirm field so a stray POST cannot wipe a unit.
+    char body[64] = {0};
+    int len = req->content_len < (int)sizeof(body) - 1 ? req->content_len : (int)sizeof(body) - 1;
+    int got = len > 0 ? httpd_req_recv(req, body, len) : 0;
+    cJSON * root = got > 0 ? cJSON_Parse(body) : NULL;
+    cJSON * confirm = root ? cJSON_GetObjectItem(root, "confirm") : NULL;
+    bool confirmed = cJSON_IsString(confirm) && strcmp(confirm->valuestring, "factory-reset") == 0;
+    cJSON_Delete(root);
+    if (!confirmed) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Send {\"confirm\":\"factory-reset\"}");
+    }
+
+    if (factory_reset_clear_settings() != ESP_OK) {
+        httpd_resp_send_500(req);
+        return ESP_OK;
+    }
+    ESP_LOGW(TAG, "Factory reset via API");
+
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_sendstr(req, "{\"status\":\"success\",\"message\":\"Settings cleared. The device will restart into setup.\"}");
+
+    lvglSendFactoryResetBAP();
+    vTaskDelay(1000 / portTICK_PERIOD_MS);
+    esp_restart();
+    return ESP_OK;
+}
+
 static esp_err_t POST_restart(httpd_req_t * req)
 {
     if (is_network_allowed(req) != ESP_OK) {
@@ -1957,6 +2003,14 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .user_ctx = rest_context
     };
     httpd_register_uri_handler(server, &system_restart_uri);
+
+    httpd_uri_t system_factory_reset_uri = {
+        .uri = "/api/system/factory-reset",
+        .method = HTTP_POST,
+        .handler = POST_factory_reset,
+        .user_ctx = rest_context
+    };
+    httpd_register_uri_handler(server, &system_factory_reset_uri);
 
     httpd_uri_t system_mining_pause_uri = {
         .uri = "/api/system/pause",

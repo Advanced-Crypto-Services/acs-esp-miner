@@ -1,6 +1,7 @@
 #include "nvs_config.h"
 #include "sv2_protocol.h"
 #include "stratum_api.h"
+#include "factory_reset.h"
 #include "global_state.h"
 #include "cJSON.h"
 #include <esp_err.h>
@@ -425,6 +426,10 @@ esp_err_t nvs_config_init(void)
         nvs_flash_erase();
         nvs_flash_init();
     }
+
+    // ACS: save the factory identity once, and put back any identity key a cut
+    // power during a factory reset lost, before the settings are read.
+    factory_reset_boot_check();
 
     err = nvs_open(NVS_CONFIG_NAMESPACE, NVS_READWRITE, &handle);
     if (err != ESP_OK) {

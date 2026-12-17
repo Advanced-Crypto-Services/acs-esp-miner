@@ -19,6 +19,7 @@
 #include "i2c_bitaxe.h"
 #include "global_state.h"
 #include "lvglDisplayBAP.h"
+#include "factory_reset.h"
 #include "system.h"
 #include "vcore.h"
 #include "power_management_task.h"
@@ -811,10 +812,14 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                     break;
                 case LVGL_REG_SPECIAL_FACTORY_RESET:
                     ESP_LOGW("Serial BAP", "Received factory reset command");
-                    // TODO(forward port step 3): ACS factory reset that keeps the
-                    // unit's identity. Until then, refuse so the display does not
-                    // report a reset that did not happen.
-                    bap_ack = false;
+                    // The display asked for this and wipes its own settings.
+                    if (factory_reset_clear_settings() != ESP_OK) {
+                        bap_ack = false;
+                        break;
+                    }
+                    SERIAL_send_BAP(crcBufferTX, 2, false);
+                    vTaskDelay(pdMS_TO_TICKS(2000));
+                    esp_restart();
                     break;
                 case LVGL_REG_SPECIAL_RESTART:
                     ESP_LOGI("Serial BAP", "Received restart command");
