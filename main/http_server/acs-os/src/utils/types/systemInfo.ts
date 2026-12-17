@@ -36,6 +36,14 @@ export interface SystemInfo {
   fallbackStratumUser: string;
   stratumPassword?: string;
   fallbackStratumPassword?: string;
+  /** "SV1" or "SV2" (firmware based on ESP-Miner 2.14 and later). */
+  stratumProtocol?: string;
+  fallbackStratumProtocol?: string;
+  /** 0 off, 1 TLS with bundled CA certificates, 2 custom certificate. */
+  stratumTLS?: number;
+  fallbackStratumTLS?: number;
+  stratumV2AuthorityPubkey?: string;
+  fallbackStratumV2AuthorityPubkey?: string;
   version: string;
   idfVersion: string;
   boardVersion: string;

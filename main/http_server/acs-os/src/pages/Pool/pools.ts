@@ -161,3 +161,56 @@ export function savedPoolLink(stratumURL: string | undefined | null, user: strin
   const url = dashboardLink(preset, user);
   return url ? { url, name: preset.dashboardName ?? preset.label } : null;
 }
+
+/** Stratum protocol names as the firmware stores them. */
+export type StratumProtocol = "SV1" | "SV2";
+
+/** How the miner talks to a custom ("Other") pool. Presets always use plain V1. */
+export interface PoolConnection {
+  protocol: StratumProtocol;
+  /** V1 only: encrypt with TLS, checked against the bundled CA certificates. */
+  tls: boolean;
+  /** V2 only: the pool's authority public key. Empty means not checked. */
+  pubkey: string;
+}
+
+export const PLAIN_CONNECTION: PoolConnection = { protocol: "SV1", tls: false, pubkey: "" };
+
+const PUBKEY_MAX = 128;
+
+/** Reads the connection fields of /api/system/info (stratum... or fallbackStratum...). */
+export function connectionFromInfo(
+  protocol: unknown,
+  tls: unknown,
+  pubkey: unknown
+): PoolConnection {
+  return {
+    protocol: protocol === "SV2" ? "SV2" : "SV1",
+    // 1 = bundled CA certificates, 2 = custom certificate; both are encrypted.
+    tls: typeof tls === "number" ? tls > 0 : tls === true,
+    pubkey: typeof pubkey === "string" ? pubkey : "",
+  };
+}
+
+/** One sentence on what is wrong, or null. */
+export function connectionError(c: PoolConnection): string | null {
+  if (c.protocol !== "SV2") return null;
+  const key = c.pubkey.trim();
+  if (key.length > PUBKEY_MAX) return `The pool key can have at most ${PUBKEY_MAX} characters.`;
+  if (/\s/.test(key)) return "The pool key cannot contain spaces.";
+  return null;
+}
+
+/** PATCH /api/system fields for one pool. prefix is "stratum" or "fallbackStratum". */
+export function connectionPayload(
+  prefix: "stratum" | "fallbackStratum",
+  c: PoolConnection
+): Record<string, string | number> {
+  const v2 = c.protocol === "SV2";
+  return {
+    [`${prefix}Protocol`]: c.protocol,
+    // Stratum V2 has its own encryption; TLS applies to V1 only.
+    [`${prefix}TLS`]: !v2 && c.tls ? 1 : 0,
+    [`${prefix}V2AuthorityPubkey`]: v2 ? c.pubkey.trim() : "",
+  };
+}

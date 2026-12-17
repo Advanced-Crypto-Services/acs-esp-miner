@@ -77,7 +77,10 @@ typedef struct {
     const char * url;
     const char * user;
     const char * pass;
+    const char * protocol; // "SV1" or "SV2"
+    const char * pubkey;   // Sv2 pool authority key, "" for none
     int port;
+    int tls; // -1 unset, 0 off, 1 bundled CA certificates
 } LegacyPool;
 
 static bool read_pool(cJSON * root, const char * prefix, LegacyPool * p)
@@ -92,6 +95,28 @@ static bool read_pool(cJSON * root, const char * prefix, LegacyPool * p)
     ok &= get_str(root, k, 255, &p->pass);
     snprintf(k, sizeof(k), "%sPort", prefix);
     ok &= get_port(root, k, &p->port);
+    snprintf(k, sizeof(k), "%sV2AuthorityPubkey", prefix);
+    ok &= get_str(root, k, 128, &p->pubkey);
+    snprintf(k, sizeof(k), "%sProtocol", prefix);
+    ok &= get_str(root, k, 8, &p->protocol);
+    if (p->protocol && strcmp(p->protocol, STRATUM_V1) != 0 && strcmp(p->protocol, STRATUM_V2) != 0) {
+        ESP_LOGW(TAG, "invalid '%s': %s", k, p->protocol);
+        ok = false;
+    }
+    // TLS: 0 off, 1 on with the bundled CA certificates. A custom
+    // certificate (2) needs the cert text, so it stays upstream-API only.
+    p->tls = -1;
+    snprintf(k, sizeof(k), "%sTLS", prefix);
+    cJSON * tls = cJSON_GetObjectItem(root, k);
+    if (tls != NULL) {
+        int v = cJSON_IsBool(tls) ? cJSON_IsTrue(tls) : (cJSON_IsNumber(tls) ? tls->valueint : -1);
+        if (v != 0 && v != 1) {
+            ESP_LOGW(TAG, "invalid '%s'", k);
+            ok = false;
+        } else {
+            p->tls = v;
+        }
+    }
     return ok;
 }
 
@@ -102,6 +127,10 @@ static bool write_pool(GlobalState * GLOBAL_STATE, uint16_t index, const LegacyP
     if (p->port) ok &= acs_pool_set_field(GLOBAL_STATE, index, "stratumPort", NULL, p->port);
     if (p->user) ok &= acs_pool_set_field(GLOBAL_STATE, index, "stratumUser", p->user, 0);
     if (p->pass) ok &= acs_pool_set_field(GLOBAL_STATE, index, "stratumPassword", p->pass, 0);
+    // After the URL, so an explicit TLS choice wins over a stratum+tls:// prefix.
+    if (p->tls >= 0) ok &= acs_pool_set_field(GLOBAL_STATE, index, "stratumTLS", NULL, p->tls ? BUNDLED_CRT : DISABLED);
+    if (p->protocol) ok &= acs_pool_set_field(GLOBAL_STATE, index, "stratumProtocol", p->protocol, 0);
+    if (p->pubkey) ok &= acs_pool_set_field(GLOBAL_STATE, index, "stratumV2AuthorityPubkey", p->pubkey, 0);
     return ok;
 }
 

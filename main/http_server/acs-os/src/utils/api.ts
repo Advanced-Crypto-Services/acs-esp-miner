@@ -94,6 +94,7 @@ export async function fetchMiners(): Promise<SystemInfo[]> {
  * @param fallbackStratumPort - Optional fallback stratum port
  * @param fallbackStratumPassword - Optional password for fallback pool
  * @param fallbackStratumUser - The fallback stratum user (BTC address for predefined pools, worker name for custom pools)
+ * @param extra - More fields, such as the connection fields from connectionPayload()
  * @returns The response from the API or a success message
  */
 export async function updatePoolInfo(
@@ -104,12 +105,14 @@ export async function updatePoolInfo(
   fallbackStratumURL?: string,
   fallbackStratumPort?: number | null,
   fallbackStratumPassword?: string,
-  fallbackStratumUser?: string
+  fallbackStratumUser?: string,
+  extra?: Record<string, string | number>
 ): Promise<any> {
   try {
     const payload: any = {
       stratumURL,
       stratumPort,
+      ...extra,
     };
 
     // Add optional fields if provided

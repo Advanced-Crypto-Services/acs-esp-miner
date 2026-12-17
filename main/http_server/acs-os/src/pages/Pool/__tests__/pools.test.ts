@@ -13,6 +13,10 @@ import {
   findPreset,
   optionForSavedUrl,
   savedPoolLink,
+  PLAIN_CONNECTION,
+  connectionError,
+  connectionFromInfo,
+  connectionPayload,
 } from "../pools";
 
 const TB1 = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx";
@@ -104,5 +108,34 @@ describe("address checks", () => {
     expect(savedPoolLink("solo.ckpool.org", BC1)?.url).toBe(`https://solo.ckpool.org/users/${BC1}`);
     expect(savedPoolLink("btc.global.luxor.tech", BC1)).toBeNull();
     expect(savedPoolLink("public-pool.io", "")).toBeNull();
+  });
+});
+
+describe("pool connection", () => {
+  it("reads the firmware fields", () => {
+    expect(connectionFromInfo("SV2", 0, "9bXy")).toEqual({ protocol: "SV2", tls: false, pubkey: "9bXy" });
+    expect(connectionFromInfo("SV1", 1, undefined)).toEqual({ protocol: "SV1", tls: true, pubkey: "" });
+    expect(connectionFromInfo(undefined, 2, null)).toEqual({ protocol: "SV1", tls: true, pubkey: "" });
+    expect(connectionFromInfo("junk", undefined, 5)).toEqual(PLAIN_CONNECTION);
+  });
+
+  it("checks the Sv2 pool key", () => {
+    expect(connectionError({ protocol: "SV2", tls: false, pubkey: "" })).toBeNull();
+    expect(connectionError({ protocol: "SV2", tls: false, pubkey: "ab cd" })).toMatch(/spaces/);
+    expect(connectionError({ protocol: "SV2", tls: false, pubkey: "a".repeat(129) })).toMatch(/128/);
+    expect(connectionError({ protocol: "SV1", tls: true, pubkey: "ab cd" })).toBeNull();
+  });
+
+  it("sends TLS for V1 only and the key for V2 only", () => {
+    expect(connectionPayload("stratum", { protocol: "SV1", tls: true, pubkey: "k" })).toEqual({
+      stratumProtocol: "SV1",
+      stratumTLS: 1,
+      stratumV2AuthorityPubkey: "",
+    });
+    expect(connectionPayload("fallbackStratum", { protocol: "SV2", tls: true, pubkey: " k " })).toEqual({
+      fallbackStratumProtocol: "SV2",
+      fallbackStratumTLS: 0,
+      fallbackStratumV2AuthorityPubkey: "k",
+    });
   });
 });

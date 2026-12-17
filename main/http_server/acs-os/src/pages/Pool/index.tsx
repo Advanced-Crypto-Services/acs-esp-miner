@@ -9,8 +9,13 @@ import { PageHeading } from "../../components/PageHeading";
 import {
   DEFAULT_POOL,
   OTHER_POOL,
+  PLAIN_CONNECTION,
   POOL_PRESETS,
+  PoolConnection,
   addressError,
+  connectionError,
+  connectionFromInfo,
+  connectionPayload,
   dashboardLink,
   findPreset,
   optionForSavedUrl,
@@ -40,6 +45,9 @@ export function PoolsPage() {
     fallbackOption: "", // Selected fallback pool option: predefined pool URLs, "Other", or empty
   });
   const [loading, setLoading] = useState(false);
+  // Protocol and encryption for custom ("Other") pools.
+  const [primaryConn, setPrimaryConn] = useState<PoolConnection>(PLAIN_CONNECTION);
+  const [fallbackConn, setFallbackConn] = useState<PoolConnection>(PLAIN_CONNECTION);
   // The pool and address the miner uses now (not the form), for the "Mining on" card.
   const [saved, setSaved] = useState<{ url: string; port?: number; user: string } | null>(null);
 
@@ -132,6 +140,21 @@ export function PoolsPage() {
             };
           }
         };
+
+        setPrimaryConn(
+          connectionFromInfo(
+            systemInfo.stratumProtocol,
+            systemInfo.stratumTLS,
+            systemInfo.stratumV2AuthorityPubkey
+          )
+        );
+        setFallbackConn(
+          connectionFromInfo(
+            systemInfo.fallbackStratumProtocol,
+            systemInfo.fallbackStratumTLS,
+            systemInfo.fallbackStratumV2AuthorityPubkey
+          )
+        );
 
         const primaryPoolData = getPrimaryPoolData();
         const fallbackPoolData = getFallbackPoolData();
@@ -238,6 +261,10 @@ export function PoolsPage() {
         if (!formData.primaryPool.workerName.trim()) {
           throw new Error("Worker name is required for custom pools");
         }
+        const connErr = connectionError(primaryConn);
+        if (connErr) {
+          throw new Error(connErr);
+        }
       } else {
         // For preset pools, the payout address must suit the pool's network
         const preset = findPreset(formData.stratumOption);
@@ -266,6 +293,10 @@ export function PoolsPage() {
         }
         if (!formData.fallbackPool.workerName.trim()) {
           throw new Error("Fallback worker name is required for custom pools");
+        }
+        const connErr = connectionError(fallbackConn);
+        if (connErr) {
+          throw new Error(`Fallback: ${connErr}`);
         }
       } else if (formData.fallbackOption && formData.fallbackOption !== "Other") {
         // For preset fallback pools, the payout address must suit the pool's network
@@ -307,7 +338,20 @@ export function PoolsPage() {
           ? fallbackPort
           : findPreset(fallbackURL)?.port ?? null,
         formData.fallbackPool.password || undefined,
-        fallbackStratumUser || undefined // BTC address for predefined pools, accountName.workerName for custom pools
+        fallbackStratumUser || undefined, // BTC address for predefined pools, accountName.workerName for custom pools
+        {
+          // Preset pools use plain Stratum V1; custom pools use the chosen connection.
+          ...connectionPayload(
+            "stratum",
+            formData.stratumOption === OTHER_POOL ? primaryConn : PLAIN_CONNECTION
+          ),
+          ...(fallbackURL
+            ? connectionPayload(
+                "fallbackStratum",
+                formData.fallbackOption === OTHER_POOL ? fallbackConn : PLAIN_CONNECTION
+              )
+            : {}),
+        }
       );
       showToast("Pool settings updated successfully", "success");
 
@@ -474,6 +518,10 @@ export function PoolsPage() {
                 </div>
               )}
 
+              {formData.stratumOption === OTHER_POOL && (
+                <ConnectionFields id='primary' value={primaryConn} onChange={setPrimaryConn} />
+              )}
+
               <div>
                 <label
                   className='block text-sm font-medium mb-1 text-left'
@@ -624,6 +672,10 @@ export function PoolsPage() {
                 </div>
               )}
 
+              {formData.fallbackOption === OTHER_POOL && (
+                <ConnectionFields id='fallback' value={fallbackConn} onChange={setFallbackConn} />
+              )}
+
               <div>
                 <label
                   className='block text-sm font-medium mb-1 text-left'
@@ -655,6 +707,74 @@ export function PoolsPage() {
         </form>
       </div>
     </Container>
+  );
+}
+
+/** Protocol and encryption for a custom pool. */
+function ConnectionFields({
+  id,
+  value,
+  onChange,
+}: {
+  id: string;
+  value: PoolConnection;
+  onChange: (c: PoolConnection) => void;
+}) {
+  const err = connectionError(value);
+  return (
+    <div className='grid grid-cols-1 md:grid-cols-2 gap-4 text-left'>
+      <div>
+        <label className='block text-sm font-medium mb-1' htmlFor={`${id}Protocol`}>
+          Protocol
+        </label>
+        <select
+          id={`${id}Protocol`}
+          value={value.protocol}
+          onChange={(e) =>
+            onChange({
+              ...value,
+              protocol: (e.target as HTMLSelectElement).value === "SV2" ? "SV2" : "SV1",
+            })
+          }
+          className='w-full p-2 pr-8 border border-slate-700 rounded-md bg-[var(--input-bg)]'
+        >
+          <option value='SV1'>Stratum V1</option>
+          <option value='SV2'>Stratum V2 (always encrypted)</option>
+        </select>
+        <p className='text-sm text-gray-400 mt-1'>Use V2 only if the pool lists a Stratum V2 port.</p>
+      </div>
+      <div>
+        {value.protocol === "SV1" ? (
+          <label className='flex items-center gap-2 mt-7' htmlFor={`${id}Tls`}>
+            <input
+              type='checkbox'
+              id={`${id}Tls`}
+              checked={value.tls}
+              onChange={(e) => onChange({ ...value, tls: (e.target as HTMLInputElement).checked })}
+            />
+            <span className='text-sm'>Encrypt with TLS (the pool's TLS port)</span>
+          </label>
+        ) : (
+          <>
+            <label className='block text-sm font-medium mb-1' htmlFor={`${id}Pubkey`}>
+              Pool authority key (optional)
+            </label>
+            <input
+              type='text'
+              id={`${id}Pubkey`}
+              value={value.pubkey}
+              onChange={(e) => onChange({ ...value, pubkey: (e.target as HTMLInputElement).value })}
+              className='w-full p-2 border border-slate-700 rounded-md bg-[var(--input-bg)] font-mono'
+              placeholder='Key from the pool'
+            />
+            <p className='text-sm text-gray-400 mt-1'>
+              With the key, the miner checks that it is talking to this pool.
+            </p>
+            {err && <p className='text-sm text-acs-danger mt-1'>{err}</p>}
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 
