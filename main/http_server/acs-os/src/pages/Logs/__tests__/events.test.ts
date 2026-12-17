@@ -62,6 +62,16 @@ describe("mergeEvents", () => {
     ]);
     expect(merged[0].message).toBe("b");
   });
+
+  it("orders mixed legacy and boot-seq events consistently regardless of input order", () => {
+    const newNoClock = { ...raw(1, "info", "new-no-clock"), boot: 10, timestamp: 0 };
+    const newWithClock = { ...raw(5, "info", "new-with-clock"), boot: 9, timestamp: T + 1000 };
+    const legacy = { timestamp: T + 500, type: "system", level: "error", message: "legacy" };
+    const expected = ["new-no-clock", "new-with-clock", "legacy"];
+    expect(mergeEvents([newNoClock, legacy, newWithClock]).map((e) => e.message)).toEqual(expected);
+    expect(mergeEvents([legacy, newWithClock, newNoClock]).map((e) => e.message)).toEqual(expected);
+    expect(mergeEvents([newWithClock, newNoClock, legacy]).map((e) => e.message)).toEqual(expected);
+  });
 });
 
 describe("filters and attention", () => {
@@ -81,6 +91,21 @@ describe("filters and attention", () => {
     expect(needsAttention(entries, null).map((e) => e.seq)).toEqual([3, 2]);
     expect(needsAttention(entries, "7-3")).toEqual([]);
     expect(needsAttention(entries, "7-2").map((e) => e.seq)).toEqual([3]);
+  });
+
+  it("keeps seen warnings hidden after the seen marker rotates out of the recent log", () => {
+    const afterRotation = mergeEvents([
+      raw(110, "info", "newer info"),
+      raw(3, "critical", "Overheat mode activated", { type: "system" }),
+      { timestamp: T - 100, type: "system", level: "error", message: "legacy error" },
+    ]);
+    expect(needsAttention(afterRotation, "7-5")).toEqual([]);
+    const withNewWarning = mergeEvents([
+      raw(111, "warning", "new warning"),
+      raw(110, "info", "newer info"),
+      raw(3, "critical", "Overheat mode activated", { type: "system" }),
+    ]);
+    expect(needsAttention(withNewWarning, "7-5").map((e) => e.seq)).toEqual([111]);
   });
 
   it("finds the events around one event", () => {

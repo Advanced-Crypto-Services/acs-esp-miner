@@ -47,9 +47,9 @@ static uint32_t log_seq;            // event number in this boot
 
 static bool log_lock(void) {
     if (log_mutex == NULL) {
-        return true; // before dataBase_init_logs: the files do not exist yet, so the write fails cleanly
+        return false; // before dataBase_init finishes: log files are not ready yet
     }
-    return xSemaphoreTake(log_mutex, pdMS_TO_TICKS(2000)) == pdTRUE;
+    return xSemaphoreTake(log_mutex, portMAX_DELAY) == pdTRUE;
 }
 
 static void log_unlock(void) {
@@ -347,9 +347,6 @@ esp_err_t dataBase_get_available_themes(cJSON** themes_json) {
 
 // Initialize logs database
 esp_err_t dataBase_init_logs(void) {
-    if (log_mutex == NULL) {
-        log_mutex = xSemaphoreCreateMutex();
-    }
     // Create logs directory if it doesn't exist
     if (mkdir(logs_dir, 0755) != 0) {
         // Directory might already exist, which is fine
@@ -475,11 +472,12 @@ static esp_err_t append_event(const char* file_name, const char* array_key, cons
 esp_err_t dataBase_log_event(const char* event_type, const char* level, const char* message, const char* data) {
     const char* lvl = log_level_normalize(level);
     if (!log_lock()) {
-        return ESP_ERR_TIMEOUT;
+        return ESP_ERR_INVALID_STATE;
     }
     time_t now;
     time(&now);
     cJSON* event = build_event(event_type, lvl, message, data, now);
+    uint32_t seq = log_seq;
     esp_err_t ret = append_event(RECENT_LOGS_FILE, "events", event, RECENT_LOGS_MAX, NULL, NULL, now);
     if (strcmp(lvl, "error") == 0 || strcmp(lvl, "critical") == 0) {
         if (append_event(ERROR_LOGS_FILE, "errors", event, ERROR_LOGS_MAX, "totalErrors", "lastError", now) != ESP_OK) {
@@ -491,10 +489,10 @@ esp_err_t dataBase_log_event(const char* event_type, const char* level, const ch
             ESP_LOGW(TAG, "Failed to log to critical logs");
         }
     }
-    ESP_LOGI(TAG, "event boot=%" PRIu32 " seq=%" PRIu32 " %s/%s: %s%s", diagnostics_boot_number(), log_seq,
-             event_type ? event_type : "system", lvl, message ? message : "", ret == ESP_OK ? "" : " (not saved)");
     cJSON_Delete(event);
     log_unlock();
+    ESP_LOGI(TAG, "event boot=%" PRIu32 " seq=%" PRIu32 " %s/%s: %s%s", diagnostics_boot_number(), seq,
+             event_type ? event_type : "system", lvl, message ? message : "", ret == ESP_OK ? "" : " (not saved)");
     return ret;
 }
 
@@ -579,7 +577,7 @@ esp_err_t dataBase_init_error_logs(void) {
 // Log an error event (persistent)
 esp_err_t dataBase_log_error(const char* event_type, const char* level, const char* message, const char* data) {
     if (!log_lock()) {
-        return ESP_ERR_TIMEOUT;
+        return ESP_ERR_INVALID_STATE;
     }
     time_t now;
     time(&now);
@@ -647,7 +645,7 @@ esp_err_t dataBase_clear_error_logs(void) {
     
     if (!log_lock()) {
         cJSON_Delete(root);
-        return ESP_ERR_TIMEOUT;
+        return ESP_ERR_INVALID_STATE;
     }
     esp_err_t ret = dataBase_write_json_file(error_logs_path, root);
     log_unlock();
@@ -704,7 +702,7 @@ esp_err_t dataBase_init_critical_logs(void) {
 // Log a critical event (persistent)
 esp_err_t dataBase_log_critical(const char* event_type, const char* level, const char* message, const char* data) {
     if (!log_lock()) {
-        return ESP_ERR_TIMEOUT;
+        return ESP_ERR_INVALID_STATE;
     }
     time_t now;
     time(&now);
@@ -772,7 +770,7 @@ esp_err_t dataBase_clear_critical_logs(void) {
     
     if (!log_lock()) {
         cJSON_Delete(root);
-        return ESP_ERR_TIMEOUT;
+        return ESP_ERR_INVALID_STATE;
     }
     esp_err_t ret = dataBase_write_json_file(critical_logs_path, root);
     log_unlock();
@@ -831,6 +829,14 @@ esp_err_t dataBase_init(void) {
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Failed to initialize critical logs database");
         return ret;
+    }
+
+    if (log_mutex == NULL) {
+        log_mutex = xSemaphoreCreateMutex();
+        if (log_mutex == NULL) {
+            ESP_LOGE(TAG, "Failed to create log mutex");
+            return ESP_ERR_NO_MEM;
+        }
     }
     
     ESP_LOGI(TAG, "Database system initialized successfully (data partition only)");

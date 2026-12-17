@@ -117,11 +117,14 @@ export function parseEvent(raw: unknown): LogEntry | null {
   };
 }
 
-/** Newer first. Events from one boot keep their order even when the clock was not set. */
+/** Newer first. Events with boot/seq sort ahead of legacy events and keep order without a set clock. */
 export function compareEvents(a: LogEntry, b: LogEntry): number {
-  if (a.boot != null && b.boot != null && a.seq != null && b.seq != null) {
-    if (a.boot !== b.boot) return b.boot - a.boot;
-    return b.seq - a.seq;
+  const aHasSeq = a.boot != null && a.seq != null;
+  const bHasSeq = b.boot != null && b.seq != null;
+  if (aHasSeq !== bHasSeq) return aHasSeq ? -1 : 1;
+  if (aHasSeq && bHasSeq) {
+    if (a.boot !== b.boot) return b.boot! - a.boot!;
+    return b.seq! - a.seq!;
   }
   return b.time - a.time;
 }
@@ -194,14 +197,24 @@ export function bucketByHour(entries: LogEntry[], now: number, hours: number): B
   return buckets;
 }
 
+function parseBootSeq(id: string): { boot: number; seq: number } | null {
+  const match = /^(\d+)-(\d+)$/.exec(id);
+  return match ? { boot: Number(match[1]), seq: Number(match[2]) } : null;
+}
+
 /**
  * Warnings and worse that the owner has not marked as seen. `seen` is the id of the newest
  * event when they last marked; events after it count as new.
  */
 export function needsAttention(entries: LogEntry[], seen: string | null): LogEntry[] {
+  const seenPos = seen ? parseBootSeq(seen) : null;
   const out: LogEntry[] = [];
   for (const entry of entries) {
     if (seen && entry.id === seen) break;
+    if (seenPos) {
+      if (entry.boot == null || entry.seq == null) break;
+      if (entry.boot < seenPos.boot || (entry.boot === seenPos.boot && entry.seq <= seenPos.seq)) break;
+    }
     if (isProblem(entry.level)) out.push(entry);
   }
   return out;

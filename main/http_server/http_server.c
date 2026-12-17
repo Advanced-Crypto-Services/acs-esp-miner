@@ -1308,10 +1308,14 @@ int log_to_queue(const char * format, va_list args)
     // Print to standard output
     printf("%s", log_masked);
 
+    if (fd < 0 || log_queue == NULL) {
+        return (int) len;
+    }
+
     // Create a copy of the message for the queue
     char *queue_message = pvPortMalloc(len + 1);
     if (queue_message == NULL) {
-        return 0;  // Memory allocation failed
+        return (int) len;  // Memory allocation failed
     }
     strncpy(queue_message, log_masked, len);
     queue_message[len] = '\0';
@@ -1320,7 +1324,7 @@ int log_to_queue(const char * format, va_list args)
         vPortFree(queue_message);
     }
 
-    return 0;
+    return (int) len;
 }
 
 #define MAX_WS_FRAME_SIZE 1024  // Define maximum WebSocket frame size
@@ -1352,7 +1356,7 @@ void send_log_to_websocket(char *message)
     if (server != NULL && fd >= 0) {
         // Send the WebSocket frame asynchronously
         if (httpd_ws_send_frame_async(server, fd, &ws_pkt) != ESP_OK) {
-            esp_log_set_vprintf(vprintf);
+            fd = -1;
         }
     }
 
@@ -1593,6 +1597,8 @@ esp_err_t start_rest_server(void * pvParameters)
 {
     GLOBAL_STATE = (GlobalState *) pvParameters;
     const char * base_path = "";
+
+    esp_log_set_vprintf(log_to_queue);
 
     bool enter_recovery = false;
     if (init_fs() != ESP_OK) {

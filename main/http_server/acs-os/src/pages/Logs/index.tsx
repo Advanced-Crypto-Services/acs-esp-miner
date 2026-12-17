@@ -542,9 +542,10 @@ function EventsView() {
     setTimeout(() => document.getElementById(`event-${entry.id}`)?.scrollIntoView({ block: "center" }), 0);
   };
   const markSeen = () => {
-    if (all[0]) {
-      writeSeen(all[0].id);
-      setSeen(all[0].id);
+    const newest = attention[0] ?? all[0];
+    if (newest) {
+      writeSeen(newest.id);
+      setSeen(newest.id);
     }
   };
 
@@ -716,6 +717,9 @@ function ConsoleView() {
       if (typeof message.data !== "string") return;
       const parsed = message.data.split("\n").filter((l) => l.trim() !== "").map(parseConsoleLine);
       buffer.current.push(...parsed);
+      if (buffer.current.length > CONSOLE_MAX_LINES) {
+        buffer.current = buffer.current.slice(-CONSOLE_MAX_LINES);
+      }
     };
     // Batch new lines so a busy log does not redraw the page for every line.
     const flush = setInterval(() => {

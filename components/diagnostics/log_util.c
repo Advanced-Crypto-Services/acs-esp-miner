@@ -92,7 +92,7 @@ static const char * mask_string_param(writer_t * w, const char * from, const cha
     return end; // the closing quote is copied with the rest
 }
 
-static const char * mask_after(writer_t * w, const char * from, const char * key)
+static const char * mask_after(writer_t * w, const char * from, const char * key, bool to_eol)
 {
     const char * k = strstr(from, key);
     if (k == NULL) {
@@ -100,10 +100,29 @@ static const char * mask_after(writer_t * w, const char * from, const char * key
     }
     const char * value = k + strlen(key);
     put(w, from, (size_t) (value - from));
+    if (*value == '"' || *value == '\'') {
+        const char quote = *value;
+        put(w, value, 1);
+        put_str(w, "***");
+        const char * end = value + 1;
+        while (*end != '\0' && *end != quote && *end != '\n' && *end != '\r') {
+            if (*end == '\\' && end[1] != '\0' && end[1] != '\n' && end[1] != '\r') {
+                end++;
+            }
+            end++;
+        }
+        return end; // closing quote (if present) is copied with the rest
+    }
     put_str(w, "***");
     const char * end = value;
-    while (*end != '\0' && *end != ' ' && *end != '\n' && *end != '\r' && *end != ',' && *end != '"') {
-        end++;
+    if (to_eol) {
+        while (*end != '\0' && *end != '\n' && *end != '\r') {
+            end++;
+        }
+    } else {
+        while (*end != '\0' && *end != ' ' && *end != '\n' && *end != '\r' && *end != ',' && *end != '"') {
+            end++;
+        }
     }
     return end;
 }
@@ -135,9 +154,17 @@ size_t log_mask_secrets(const char * in, char * out, size_t out_len)
             from = mask_string_param(&w, from, start, true);
         }
     } else {
-        const char * keys[] = {"Password: ", "password: ", "password=", "pass="};
+        static const struct {
+            const char * key;
+            bool to_eol;
+        } keys[] = {
+            {"Password: ", true},
+            {"password: ", true},
+            {"password=", false},
+            {"pass=", false},
+        };
         for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
-            const char * next = mask_after(&w, from, keys[i]);
+            const char * next = mask_after(&w, from, keys[i].key, keys[i].to_eol);
             if (next != NULL) {
                 from = next;
                 break;
