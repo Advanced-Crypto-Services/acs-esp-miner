@@ -88,6 +88,7 @@ typedef enum {
     // values survive a network update.
     NVS_CONFIG_SERIAL_NUMBER,
     NVS_CONFIG_AUTOTUNE_PRESET,
+    NVS_CONFIG_AUTOTUNE_FLAG,
     NVS_CONFIG_USER_AGENT_PRODUCT,
     NVS_CONFIG_COUNT
 } NvsConfigKey;

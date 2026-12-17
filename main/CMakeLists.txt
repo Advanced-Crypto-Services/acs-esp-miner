@@ -27,6 +27,7 @@ SRCS
     "./bap/bap_subscription.c"
     "lvglDisplayBAP.c"
     "factory_reset.c"
+    "acs_presets.c"
     "device_pins.c"
     "device_config.c"
     "setup_ble.c"

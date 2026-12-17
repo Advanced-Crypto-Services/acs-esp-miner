@@ -20,6 +20,7 @@
 #include "global_state.h"
 #include "lvglDisplayBAP.h"
 #include "factory_reset.h"
+#include "acs_presets.h"
 #include "system.h"
 #include "vcore.h"
 #include "power_management_task.h"
@@ -806,9 +807,10 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                         bap_ack = false;
                         break;
                     }
-                    // TODO(forward port step 3): ACS autotune presets.
-                    ESP_LOGW("Serial BAP", "Preset %s not applied: autotune not ported yet", preset);
-                    bap_ack = false;
+                    ESP_LOGI("Serial BAP", "Preset: %s", preset);
+                    if (!acs_apply_preset(GLOBAL_STATE, preset)) {
+                        bap_ack = false;
+                    }
                     break;
                 case LVGL_REG_SPECIAL_FACTORY_RESET:
                     ESP_LOGW("Serial BAP", "Received factory reset command");
