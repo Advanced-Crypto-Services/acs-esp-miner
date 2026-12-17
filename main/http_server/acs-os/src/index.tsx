@@ -1,5 +1,5 @@
 import { render } from "preact";
-import { LocationProvider, Router, Route } from "preact-iso";
+import { LocationProvider, Router, Route, useLocation } from "preact-iso";
 import { Layout } from "./components/Layout";
 import { HomePage } from "./pages/Home/index.jsx";
 import { Miners } from "./pages/Miners/index";
@@ -18,7 +18,6 @@ import { ToastContainer } from "./components/Toast";
 import { setOverheatWarningCheck } from "./utils/api";
 import "./style.css";
 import { useEffect } from "preact/hooks";
-import { AnalyticsPage } from "./pages/Analytics/index";
 
 function AppContent() {
   const { toasts, hideToast } = useToast();
@@ -41,7 +40,7 @@ function AppContent() {
             <Route path='/miners' component={Miners} />
             <Route path='/pools' component={PoolsPage} />
             <Route path='/wifi' component={WifiPage} />
-            <Route path='/analytics' component={AnalyticsPage} />
+            <Route path='/analytics' component={AnalyticsMoved} />
             <Route path='/updates' component={UpdatesPage} />
             <Route path='/youtube-stats' component={YouTubeStatsPage} />
             <Route default component={NotFound} />
@@ -51,6 +50,15 @@ function AppContent() {
       </LocationProvider>
     </ThemeProvider>
   );
+}
+
+/** Analytics moved into the Miner page's History section. Old bookmarks land there. */
+function AnalyticsMoved() {
+  const { route } = useLocation();
+  useEffect(() => {
+    route("/miners", true);
+  }, [route]);
+  return null;
 }
 
 export function App() {

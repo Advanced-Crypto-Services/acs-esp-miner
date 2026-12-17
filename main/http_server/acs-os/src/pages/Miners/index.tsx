@@ -33,6 +33,7 @@ import {
   type Diagnostics,
   type Health,
 } from "./diagnostics";
+import { HistorySection } from "./HistorySection";
 
 const INFO_POLL_MS = 10_000;
 const DIAG_POLL_MS = 60_000;
@@ -97,7 +98,7 @@ export function Miners() {
           Miner
         </h1>
         <p class='text-[13px] text-acs-ink-muted'>
-          Health by part, support details and reliability history.
+          Health by part, support details, reliability and history.
         </p>
       </header>
       <div class='grid items-start gap-3 md:gap-4 lg:grid-cols-[300px_minmax(0,1fr)] rail:grid-cols-[320px_minmax(0,1fr)]'>
@@ -111,6 +112,9 @@ export function Miners() {
           </div>
           <ReliabilityCard info={info} diag={diag} loaded={diagLoaded} />
         </div>
+      </div>
+      <div id='history' class='scroll-mt-20'>
+        <HistorySection info={info} diag={diag ?? null} />
       </div>
     </div>
   );
@@ -676,9 +680,15 @@ function ReliabilityCard({ info, diag, loaded }: Props & { loaded: boolean }) {
         <a href='/logs' class={LINK}>
           View error log
         </a>
-        <a href='/analytics' class={LINK}>
+        <button
+          type='button'
+          class={LINK}
+          onClick={() =>
+            document.getElementById("history")?.scrollIntoView({ behavior: "smooth", block: "start" })
+          }
+        >
           View history
-        </a>
+        </button>
       </div>
     </section>
   );
