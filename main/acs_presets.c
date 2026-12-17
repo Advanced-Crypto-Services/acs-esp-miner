@@ -3,6 +3,7 @@
 #include <string.h>
 #include "esp_log.h"
 #include "nvs_config.h"
+#include "acs_event_log.h"
 
 static const char * TAG = "acs_presets";
 
@@ -77,5 +78,10 @@ bool acs_apply_preset(GlobalState * GLOBAL_STATE, const char * preset_name)
     nvs_config_set_u16(NVS_CONFIG_MANUAL_FAN_SPEED, selected->fan_speed_percent);
     nvs_config_set_string(NVS_CONFIG_AUTOTUNE_PRESET, selected->name);
     nvs_config_set_u16(NVS_CONFIG_AUTOTUNE_FLAG, 1);
+
+    char data[96];
+    snprintf(data, sizeof(data), "{\"preset\":\"%s\",\"voltage\":%u,\"frequency\":%u,\"fan\":%u}",
+             selected->name, selected->domain_voltage_mv, selected->frequency_mhz, selected->fan_speed_percent);
+    acs_event_log("power", "info", "Preset applied", data);
     return true;
 }

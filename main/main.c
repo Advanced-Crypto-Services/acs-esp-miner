@@ -31,6 +31,7 @@
 #include "log_buffer.h"
 #include "setup_ble.h"
 #include "esp_ota_ops.h"
+#include "acs_event_log.h"
 
 static GlobalState GLOBAL_STATE;
 
@@ -100,6 +101,13 @@ void app_main(void)
     if (nvs_config_init() != ESP_OK) {
         ESP_LOGE(TAG, "Failed to init NVS");
         return;
+    }
+
+    // ACS event log on the data partition (/api/logs/*)
+    if (acs_event_log_init() == ESP_OK) {
+        char boot_data[64];
+        snprintf(boot_data, sizeof(boot_data), "{\"resetReason\":%d}", (int) esp_reset_reason());
+        acs_event_log("system", "info", "Boot", boot_data);
     }
 
     // Check firmware version migration (resets useCustomWWW on update/downgrade)

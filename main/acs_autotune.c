@@ -7,6 +7,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "acs_presets.h"
+#include "acs_event_log.h"
 #include "nvs_config.h"
 #include "vcore.h"
 
@@ -84,6 +85,9 @@ void acs_autotune_step(GlobalState * GLOBAL_STATE)
         if (low_hashrate_count >= LOW_HASHRATE_LIMIT) {
             char * preset = nvs_config_get_string(NVS_CONFIG_AUTOTUNE_PRESET);
             ESP_LOGE(TAG, "re-applying preset '%s'", preset ? preset : "balanced");
+            char data[96];
+            snprintf(data, sizeof(data), "{\"hashrate\":%.1f,\"expected\":%.1f}", hashrate, expected);
+            acs_event_log("power", "critical", "Autotune safety reset - low hashrate", data);
             acs_apply_preset(GLOBAL_STATE, (preset && preset[0]) ? preset : "balanced");
             free(preset);
             low_hashrate_count = 0;

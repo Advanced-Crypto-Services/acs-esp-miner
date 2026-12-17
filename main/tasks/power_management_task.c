@@ -11,6 +11,7 @@
 #include "asic_init.h"
 #include "asic_reset.h"
 #include "acs_autotune.h"
+#include "acs_event_log.h"
 #include "driver/uart.h"
 
 #define POLL_RATE 100
@@ -174,6 +175,12 @@ void POWER_MANAGEMENT_task(void * pvParameters)
             nvs_config_set_u16(NVS_CONFIG_MANUAL_FAN_SPEED, 100);
             nvs_config_set_bool(NVS_CONFIG_OVERHEAT_MODE, true);
             ESP_LOGW(TAG, "Entering safe mode due to overheat condition. System operation halted.");
+            {
+                char data[96];
+                snprintf(data, sizeof(data), "{\"asicTemp\":%.1f,\"vrTemp\":%.1f}",
+                         power_management->chip_temp_avg, power_management->vr_temp);
+                acs_event_log("power", "critical", "Overheat - safe mode", data);
+            }
             mining_stop(GLOBAL_STATE);
             
             // Note: ASIC temperature readings are invalid when ASIC is powered down (returns -1)
@@ -223,6 +230,7 @@ void POWER_MANAGEMENT_task(void * pvParameters)
                 // Frequency reduction will now be applied by normal power management loop
                 nvs_config_set_bool(NVS_CONFIG_OVERHEAT_MODE, false);
                 ESP_LOGI(TAG, "Resuming normal operation. Reduced frequency (%.0f MHz) will be applied automatically.", reduced_asic_frequency);
+                acs_event_log("power", "warning", "Overheat - resumed at reduced settings", NULL);
             }
         }
 

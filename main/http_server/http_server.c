@@ -45,6 +45,7 @@
 #include "websocket_api.h"
 #include "system_api_json.h"
 #include "acs_compat.h"
+#include "acs_event_log.h"
 #include "log_buffer.h"
 #include "cjson_utils.h"
 #include "utils.h"
@@ -1158,6 +1159,57 @@ static esp_err_t POST_identify(httpd_req_t * req)
 }
 
 /*
+ * ACS: GET /api/logs/{recent,error,critical}?limit=N (event log on the data
+ * partition, read by the ACS web UI).
+ */
+static esp_err_t GET_acs_logs(httpd_req_t * req)
+{
+    if (is_network_allowed(req) != ESP_OK) {
+        return httpd_resp_send_err(req, HTTPD_401_UNAUTHORIZED, "Unauthorized");
+    }
+    if (set_cors_headers(req) != ESP_OK) {
+        httpd_resp_send_500(req);
+        return ESP_OK;
+    }
+
+    const char * name = req->uri + strlen("/api/logs/");
+    size_t name_len = strcspn(name, "?");
+    AcsLogKind kind;
+    int limit;
+    if (name_len == 6 && strncmp(name, "recent", 6) == 0) {
+        kind = ACS_LOG_RECENT;
+        limit = 50;
+    } else if (name_len == 5 && strncmp(name, "error", 5) == 0) {
+        kind = ACS_LOG_ERROR;
+        limit = 0;
+    } else if (name_len == 8 && strncmp(name, "critical", 8) == 0) {
+        kind = ACS_LOG_CRITICAL;
+        limit = 0;
+    } else {
+        return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Unknown log");
+    }
+
+    char query[64];
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
+        char value[12];
+        if (httpd_query_key_value(query, "limit", value, sizeof(value)) == ESP_OK) {
+            int parsed = atoi(value);
+            if (parsed > 0 && parsed <= 200) limit = parsed;
+        }
+    }
+
+    cJSON * root = NULL;
+    if (acs_event_log_get(kind, limit, &root) != ESP_OK || root == NULL) {
+        httpd_resp_send_500(req);
+        return ESP_OK;
+    }
+    static int acs_logs_prebuffer_len = 1024;
+    esp_err_t res = HTTP_send_json(req, root, &acs_logs_prebuffer_len);
+    cJSON_Delete(root);
+    return res;
+}
+
+/*
  * ACS: POST /api/system/factory-reset  body: {"confirm":"factory-reset"}
  * Clears all owner settings (Wi-Fi, pools, address, hostname, stats), keeps
  * the factory identity, tells the display to wipe itself, then restarts.
@@ -1195,6 +1247,7 @@ static esp_err_t POST_factory_reset(httpd_req_t * req)
     httpd_resp_set_type(req, "application/json");
     httpd_resp_sendstr(req, "{\"status\":\"success\",\"message\":\"Settings cleared. The device will restart into setup.\"}");
 
+    acs_event_log("system", "warning", "Factory reset requested", NULL);
     lvglSendFactoryResetBAP();
     vTaskDelay(1000 / portTICK_PERIOD_MS);
     esp_restart();
@@ -1900,7 +1953,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
     config.uri_match_fn = httpd_uri_match_wildcard;
     config.stack_size = 8192;
     config.max_open_sockets = 20;
-    config.max_uri_handlers = 25;
+    config.max_uri_handlers = 30;
     config.close_fn = websocket_close_fn;
     config.lru_purge_enable = true;
     config.keep_alive_enable = true;
@@ -2005,6 +2058,14 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .user_ctx = rest_context
     };
     httpd_register_uri_handler(server, &system_restart_uri);
+
+    httpd_uri_t acs_logs_uri = {
+        .uri = "/api/logs/*",
+        .method = HTTP_GET,
+        .handler = GET_acs_logs,
+        .user_ctx = rest_context
+    };
+    httpd_register_uri_handler(server, &acs_logs_uri);
 
     httpd_uri_t system_factory_reset_uri = {
         .uri = "/api/system/factory-reset",
