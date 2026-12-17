@@ -85,7 +85,15 @@ void STRATUM_V1_initialize_buffer(void);
 
 char *STRATUM_V1_receive_jsonrpc_line(esp_transport_handle_t transport);
 
-int STRATUM_V1_subscribe(esp_transport_handle_t transport, int send_uid, const char * model);
+// ACS: longest product name in the user agent, including the NUL.
+#define STRATUM_USER_AGENT_PRODUCT_MAX 32
+
+// ACS: copy product into dst keeping only [A-Za-z0-9_.], so no pool cuts the
+// name short. Falls back to "bitaxe" when nothing is left.
+void STRATUM_clean_user_agent_product(char * dst, size_t dst_size, const char * product);
+
+// The user agent is <product>/<asic model>/<firmware version>.
+int STRATUM_V1_subscribe(esp_transport_handle_t transport, int send_uid, const char * product, const char * model);
 
 bool STRATUM_V1_parse(StratumApiV1Message *message, const char *stratum_json);
 

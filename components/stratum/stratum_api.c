@@ -646,15 +646,37 @@ static void debug_stratum_tx(const char * msg)
     }
 }
 
-int STRATUM_V1_subscribe(esp_transport_handle_t transport, int send_uid, const char * model)
+// Pools split the user agent on '/', and some (public-pool) also cut at a
+// space or '-', so any of those would shorten the name the pool shows.
+void STRATUM_clean_user_agent_product(char * dst, size_t dst_size, const char * product)
+{
+    if (dst_size == 0) return;
+    size_t n = 0;
+    if (product != NULL) {
+        for (const char * p = product; *p != '\0' && n + 1 < dst_size; p++) {
+            char c = *p;
+            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.') {
+                dst[n++] = c;
+            }
+        }
+    }
+    dst[n] = '\0';
+    if (n == 0) {
+        strlcpy(dst, "bitaxe", dst_size);
+    }
+}
+
+int STRATUM_V1_subscribe(esp_transport_handle_t transport, int send_uid, const char * product, const char * model)
 {
     // Subscribe
     char subscribe_msg[BUFFER_SIZE];
+    char clean_product[STRATUM_USER_AGENT_PRODUCT_MAX];
     const esp_app_desc_t *app_desc = esp_app_get_description();
-    const char *version = app_desc->version;	
+    const char *version = app_desc->version;
+    STRATUM_clean_user_agent_product(clean_product, sizeof(clean_product), product);
     snprintf(subscribe_msg, sizeof(subscribe_msg),
-        "{\"id\":%d,\"method\":\"mining.subscribe\",\"params\":[\"bitaxe/%s/%s\"]}\n",
-        send_uid, model, version);
+        "{\"id\":%d,\"method\":\"mining.subscribe\",\"params\":[\"%s/%s/%s\"]}\n",
+        send_uid, clean_product, model, version);
     debug_stratum_tx(subscribe_msg);
 
     return esp_transport_write(transport, subscribe_msg, strlen(subscribe_msg), TRANSPORT_TIMEOUT_MS);

@@ -13,6 +13,8 @@
 #include "sv2_noise.h"
 #include "mining.h"
 #include "stratum_api.h"
+#include "nvs_config.h"
+#include "esp_app_desc.h"
 #include "work_queue.h"
 #include "utils.h"
 #include "libbase58.h"
@@ -819,13 +821,19 @@ void stratum_v2_task(void *pvParameters)
         // 1. Send SetupConnection
         {
             const char *device_model = GLOBAL_STATE->DEVICE_CONFIG.family.asic.name;
-            ESP_LOGI(TAG, "Sending SetupConnection (vendor=bitaxe, hw=%s, channel=%s)",
+            // ACS: vendor carries the same product name as the V1 user agent.
+            char vendor[STRATUM_USER_AGENT_PRODUCT_MAX];
+            char *ua_product = nvs_config_get_string(NVS_CONFIG_USER_AGENT_PRODUCT);
+            STRATUM_clean_user_agent_product(vendor, sizeof(vendor), ua_product);
+            free(ua_product);
+            const char *firmware = esp_app_get_description()->version;
+            ESP_LOGI(TAG, "Sending SetupConnection (vendor=%s, hw=%s, channel=%s)", vendor,
                      device_model ? device_model : "",
                      channel_type == SV2_CHANNEL_EXTENDED ? SV2_CHANNEL_TYPE_EXTENDED : SV2_CHANNEL_TYPE_STANDARD);
             int frame_len = sv2_build_setup_connection(frame_buf, SV2_MAX_FRAME_SIZE,
                                                        stratum_url, port,
-                                                       "bitaxe", device_model ? device_model : "",
-                                                       "", "", setup_flags);
+                                                       vendor, device_model ? device_model : "",
+                                                       firmware, "", setup_flags);
             if (frame_len < 0 || sv2_noise_send(noise_ctx, transport, frame_buf, frame_len) != 0) {
                 ESP_LOGE(TAG, "Failed to send SetupConnection");
                 snprintf(GLOBAL_STATE->SYSTEM_MODULE.pool_connection_info,

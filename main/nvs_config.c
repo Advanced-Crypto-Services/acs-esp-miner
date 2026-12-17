@@ -1,5 +1,6 @@
 #include "nvs_config.h"
 #include "sv2_protocol.h"
+#include "stratum_api.h"
 #include "global_state.h"
 #include "cJSON.h"
 #include <esp_err.h>
@@ -129,6 +130,7 @@ static Settings settings[NVS_CONFIG_COUNT] = {
     [NVS_CONFIG_NOMINAL_VOLTAGE]                       = {.nvs_key_name = "nominal_voltage", .type = TYPE_U16},
     // ACS keys (forward port)
     [NVS_CONFIG_SERIAL_NUMBER]                         = {.nvs_key_name = "serialnumber",    .type = TYPE_STR,   .default_value = {.str = ""},                                          .min = 0,  .max = 32},
+    [NVS_CONFIG_USER_AGENT_PRODUCT]                    = {.nvs_key_name = "uaproduct",       .type = TYPE_STR,   .default_value = {.str = CONFIG_STRATUM_USER_AGENT_PRODUCT},           .min = 1,  .max = STRATUM_USER_AGENT_PRODUCT_MAX - 1},
     [NVS_CONFIG_AUTOTUNE_PRESET]                       = {.nvs_key_name = "preset",          .type = TYPE_STR,   .default_value = {.str = ""},                                          .min = 0,  .max = 32},
 };
 

@@ -5,6 +5,7 @@
 #include <lwip/tcpip.h>
 #include "stratum_v1_task.h"
 #include "stratum_api.h"
+#include "nvs_config.h"
 #include "stratum_socket.h"
 #include "protocol_coordinator.h"
 #include "connect.h"
@@ -329,7 +330,9 @@ void stratum_v1_task(void *pvParameters)
         STRATUM_V1_configure_version_rolling(GLOBAL_STATE->transport, stratum_get_next_uid(GLOBAL_STATE), &GLOBAL_STATE->version_mask);
 
         // mining.subscribe - ID: 2
-        STRATUM_V1_subscribe(GLOBAL_STATE->transport, stratum_get_next_uid(GLOBAL_STATE), GLOBAL_STATE->DEVICE_CONFIG.family.asic.name);
+        char * ua_product = nvs_config_get_string(NVS_CONFIG_USER_AGENT_PRODUCT);
+        STRATUM_V1_subscribe(GLOBAL_STATE->transport, stratum_get_next_uid(GLOBAL_STATE), ua_product, GLOBAL_STATE->DEVICE_CONFIG.family.asic.name);
+        free(ua_product);
 
         char *username = GLOBAL_STATE->SYSTEM_MODULE.pools[pool_idx].user;
         char *password = GLOBAL_STATE->SYSTEM_MODULE.pools[pool_idx].pass;

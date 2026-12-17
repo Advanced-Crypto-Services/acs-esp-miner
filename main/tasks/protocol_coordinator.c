@@ -10,6 +10,7 @@
 #include "protocol_coordinator.h"
 #include "stratum_v1_task.h"
 #include "stratum_api.h"
+#include "nvs_config.h"
 #include "stratum_v2_task.h"
 #include "connect.h"
 #include "system.h"
@@ -258,7 +259,9 @@ static bool probe_pool_v1(GlobalState *gs, const char *url, uint16_t port,
     }
 
     int send_uid = 1;
-    STRATUM_V1_subscribe(transport, send_uid++, gs->DEVICE_CONFIG.family.asic.name);
+    char *ua_product = nvs_config_get_string(NVS_CONFIG_USER_AGENT_PRODUCT);
+    STRATUM_V1_subscribe(transport, send_uid++, ua_product, gs->DEVICE_CONFIG.family.asic.name);
+    free(ua_product);
     STRATUM_V1_authorize(transport, send_uid++, user, pass);
 
     char recv_buffer[BUFFER_SIZE];
