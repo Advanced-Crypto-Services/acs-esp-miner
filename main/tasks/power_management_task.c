@@ -10,6 +10,7 @@
 #include "utils.h"
 #include "asic_init.h"
 #include "asic_reset.h"
+#include "acs_autotune.h"
 #include "driver/uart.h"
 
 #define POLL_RATE 100
@@ -224,6 +225,9 @@ void POWER_MANAGEMENT_task(void * pvParameters)
                 ESP_LOGI(TAG, "Resuming normal operation. Reduced frequency (%.0f MHz) will be applied automatically.", reduced_asic_frequency);
             }
         }
+
+        // ACS autotune writes new targets to NVS; they are applied just below.
+        acs_autotune_step(GLOBAL_STATE);
 
         uint16_t core_voltage = GLOBAL_STATE->SELF_TEST_MODULE.is_active
                                  ? GLOBAL_STATE->DEVICE_CONFIG.family.asic.default_voltage_mv

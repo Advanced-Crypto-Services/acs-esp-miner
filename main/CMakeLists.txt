@@ -28,6 +28,7 @@ SRCS
     "lvglDisplayBAP.c"
     "factory_reset.c"
     "acs_presets.c"
+    "acs_autotune.c"
     "device_pins.c"
     "device_config.c"
     "setup_ble.c"
