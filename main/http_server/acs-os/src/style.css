@@ -1,0 +1,97 @@
+@import "tailwindcss";
+@import "./assets/theme.css";
+
+/*
+ * App shell tokens: the dark theme of the ACS S21 Pro design system, used until the
+ * Bitaxe design system exists. Classes read them as bg-acs-panel, text-acs-ink, and so on.
+ * The rail breakpoint gives the rail: variant (1100px); Layout.tsx repeats it for matchMedia.
+ * The wide breakpoint (1400px) is where the Overview status strip fits beside the page title:
+ * the strip needs about 830px, the title 220px, and the rail and padding take 270px.
+ */
+@theme {
+  --breakpoint-rail: 68.75rem;
+  --breakpoint-wide: 87.5rem;
+
+  --color-acs-panel: #141414;
+  --color-acs-hairline: #262626;
+  --color-acs-surface-hover: #2a2a2a;
+  --color-acs-ink: #fafafa;
+  --color-acs-ink-soft: #d4d4d4;
+  --color-acs-ink-muted: #a3a3a3;
+  --color-acs-accent: #60a5fa;
+  --color-acs-accent-tint: rgb(96 165 250 / 0.12);
+  --color-acs-success: #4ade80;
+  --color-acs-success-soft: rgb(74 222 128 / 0.1);
+  --color-acs-warning: #fbbf24;
+  --color-acs-warning-soft: rgb(251 191 36 / 0.1);
+  --color-acs-danger: #f87171;
+  --color-acs-danger-soft: rgb(248 113 113 / 0.1);
+}
+
+:root {
+  font-family: Inter, system-ui, Avenir, Helvetica, Arial, sans-serif;
+  line-height: 1.5;
+  font-weight: 400;
+
+  color: #222;
+  background-color: #ffffff;
+
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* Update dark mode styling to use CSS variables */
+[data-color-scheme="dark"] {
+  color: #ccc;
+  background-color: #1a1a1a;
+}
+
+body {
+  margin: 0;
+}
+
+#app {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+main {
+  flex: auto;
+  display: flex;
+  align-items: center;
+  max-width: 1280px;
+  margin: 0 auto;
+  text-align: center;
+}
+
+/* Remove the media query since we're controlling dark mode via theme now */
+/* @media (prefers-color-scheme: light) {
+  :root {
+    color: #ccc;
+    background-color: #1a1a1a;
+  }
+} */
+
+/* Global button cursor styling */
+button,
+[role="button"],
+[type="button"],
+[type="submit"],
+[type="reset"],
+.cursor-pointer,
+[onclick] {
+  cursor: pointer !important;
+}
+
+/* Ensure disabled buttons don't show pointer cursor */
+button:disabled,
+[role="button"]:disabled,
+[type="button"]:disabled,
+[type="submit"]:disabled,
+[type="reset"]:disabled {
+  cursor: not-allowed !important;
+}

@@ -14,10 +14,13 @@ jobs:
       uses: actions/setup-node@v6
       with:
         node-version: '24.14.0'
-    - name: Build web dist
-      working-directory: ./main/http_server/axe-os
+    - name: Build acs-os web dist
+      working-directory: ./main/http_server/acs-os
+      # lint is not run yet: eslint reports 40 errors on the current code
       run: |
         npm ci
+        npm run typecheck
+        npm test
         npm run build
     - name: esp-idf build
       uses: espressif/esp-idf-ci-action@v1

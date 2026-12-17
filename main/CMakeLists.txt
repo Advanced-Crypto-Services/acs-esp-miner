@@ -108,104 +108,55 @@ EMBED_FILES "http_server/recovery_page.html"
 idf_build_set_property(COMPILE_OPTIONS "-DLV_CONF_INCLUDE_SIMPLE=1" APPEND)
 idf_build_set_property(COMPILE_OPTIONS "-DLV_CONF_PATH=\"${CMAKE_SOURCE_DIR}/main/lv_conf.h\"" APPEND)
 
-set(WEB_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/http_server/axe-os")
+# ACS: the device serves the acs-os web UI (Preact + Vite), embedded in the app like
+# upstream's AxeOS. Upstream's axe-os sources stay in the tree, unbuilt, to keep
+# later upstream merges simple.
+set(WEB_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/http_server/acs-os")
+set(WEB_DIST_DIR "${WEB_SRC_DIR}/dist/acs-os")
 
 if("$ENV{GITHUB_ACTIONS}" STREQUAL "true")
     message(STATUS "Running on GitHub Actions. Web ui will be prebuilt.")
-
-    add_custom_command(
-        OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/embedded_web_ui.c" "${CMAKE_CURRENT_BINARY_DIR}/embedded_web_ui.h"
-        COMMAND ${PYTHON} "${CMAKE_SOURCE_DIR}/tools/embed_web_ui.py"
-                "${WEB_SRC_DIR}/dist/axe-os"
-                "${CMAKE_CURRENT_BINARY_DIR}/embedded_web_ui.c"
-                "${CMAKE_CURRENT_BINARY_DIR}/embedded_web_ui.h"
-        DEPENDS "${CMAKE_SOURCE_DIR}/tools/embed_web_ui.py"
-        COMMENT "Generating embedded Web UI source files (CI)"
-        VERBATIM
-    )
-
-    # Make the binary compile depend on the generated source file in CI
-    add_custom_target(web_ui_gen DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/embedded_web_ui.c")
-    add_dependencies(${COMPONENT_LIB} web_ui_gen)
-
-
+    set(WEB_UI_DEPENDS "")
 else()
     find_program(NPM_EXECUTABLE npm)
-    if(NOT NPM_EXECUTABLE AND NOT EXISTS ${WEB_SRC_DIR}/dist)
+    if(NOT NPM_EXECUTABLE AND NOT EXISTS ${WEB_DIST_DIR})
         message(FATAL_ERROR "npm is not found! Please install it to proceed.")
     endif()
 
-    # OpenAPI generation - only when openapi.yaml changes
-    set(OPENAPI_SPEC "${CMAKE_CURRENT_SOURCE_DIR}/http_server/openapi.yaml")
-    set(OPENAPI_STAMP "${CMAKE_BINARY_DIR}/openapi_generate.stamp")
-
-    add_custom_command(
-        OUTPUT ${OPENAPI_STAMP}
-        COMMAND ${NPM_EXECUTABLE} i
-        COMMAND ${NPM_EXECUTABLE} run generate:api
-        COMMAND ${CMAKE_COMMAND} -E touch ${OPENAPI_STAMP}
-        WORKING_DIRECTORY ${WEB_SRC_DIR}
-        DEPENDS ${OPENAPI_SPEC}
-        COMMENT "Generating API client from OpenAPI spec (openapi.yaml changed)"
-        VERBATIM
-        USES_TERMINAL
-    )
-
-    # Collect all frontend source files to track dependencies (excluding auto-generated code)
-    file(GLOB_RECURSE WEB_UI_SOURCES
-        "${WEB_SRC_DIR}/src/*.*"
-    )
-    list(FILTER WEB_UI_SOURCES EXCLUDE REGEX "/generated/")
-
-    # Also track build configuration files
+    file(GLOB_RECURSE WEB_UI_SOURCES "${WEB_SRC_DIR}/src/*.*")
     list(APPEND WEB_UI_SOURCES
         "${WEB_SRC_DIR}/package.json"
         "${WEB_SRC_DIR}/package-lock.json"
-        "${WEB_SRC_DIR}/angular.json"
-        "${WEB_SRC_DIR}/tsconfig.json"
-        "${WEB_SRC_DIR}/tsconfig.app.json"
+        "${WEB_SRC_DIR}/vite.config.ts"
+        "${WEB_SRC_DIR}/index.html"
     )
 
-    # Use a stamp file to track when the build was last done
     set(WEB_UI_STAMP "${CMAKE_BINARY_DIR}/web_ui_build.stamp")
-    # Track index.html.gz which is generated as part of the build
-    set(WEB_UI_OUTPUT "${WEB_SRC_DIR}/dist/axe-os/index.html.gz")
-
-    # Custom command that only runs when source files change
     add_custom_command(
-        OUTPUT ${WEB_UI_STAMP} ${WEB_UI_OUTPUT}
-        COMMAND ${NPM_EXECUTABLE} i
-        COMMAND ${NPM_EXECUTABLE} run build:no-api-gen
+        OUTPUT ${WEB_UI_STAMP}
+        COMMAND ${NPM_EXECUTABLE} ci
+        COMMAND ${NPM_EXECUTABLE} run build
         COMMAND ${CMAKE_COMMAND} -E touch ${WEB_UI_STAMP}
         WORKING_DIRECTORY ${WEB_SRC_DIR}
-        DEPENDS ${WEB_UI_SOURCES} ${OPENAPI_STAMP}
-        COMMENT "Building Web UI (source files changed)"
+        DEPENDS ${WEB_UI_SOURCES}
+        COMMENT "Building acs-os web UI (source files changed)"
         VERBATIM
         USES_TERMINAL
     )
-
-    # Create a target for the web UI build
-    add_custom_target(web_ui_dist ALL
-        DEPENDS ${WEB_UI_STAMP} ${OPENAPI_STAMP}
-    )
-
+    add_custom_target(web_ui_dist ALL DEPENDS ${WEB_UI_STAMP})
     add_dependencies(${COMPONENT_LIB} web_ui_dist)
-
-    # Generate embedded C files from the build output directory
-    add_custom_command(
-        OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/embedded_web_ui.c" "${CMAKE_CURRENT_BINARY_DIR}/embedded_web_ui.h"
-        COMMAND ${PYTHON} "${CMAKE_SOURCE_DIR}/tools/embed_web_ui.py"
-                "${WEB_SRC_DIR}/dist/axe-os"
-                "${CMAKE_CURRENT_BINARY_DIR}/embedded_web_ui.c"
-                "${CMAKE_CURRENT_BINARY_DIR}/embedded_web_ui.h"
-        DEPENDS ${WEB_UI_STAMP} "${CMAKE_SOURCE_DIR}/tools/embed_web_ui.py"
-        COMMENT "Generating embedded Web UI source files"
-        VERBATIM
-    )
-
-    # In local build, make the component depend on the generated file too
-    add_custom_target(web_ui_gen DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/embedded_web_ui.c")
-    add_dependencies(${COMPONENT_LIB} web_ui_gen)
-
-
+    set(WEB_UI_DEPENDS ${WEB_UI_STAMP})
 endif()
+
+add_custom_command(
+    OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/embedded_web_ui.c" "${CMAKE_CURRENT_BINARY_DIR}/embedded_web_ui.h"
+    COMMAND ${PYTHON} "${CMAKE_SOURCE_DIR}/tools/embed_web_ui.py"
+            "${WEB_DIST_DIR}"
+            "${CMAKE_CURRENT_BINARY_DIR}/embedded_web_ui.c"
+            "${CMAKE_CURRENT_BINARY_DIR}/embedded_web_ui.h"
+    DEPENDS ${WEB_UI_DEPENDS} "${CMAKE_SOURCE_DIR}/tools/embed_web_ui.py"
+    COMMENT "Generating embedded Web UI source files"
+    VERBATIM
+)
+add_custom_target(web_ui_gen DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/embedded_web_ui.c")
+add_dependencies(${COMPONENT_LIB} web_ui_gen)
