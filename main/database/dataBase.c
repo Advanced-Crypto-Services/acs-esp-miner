@@ -45,17 +45,23 @@ static const char* data_dir = NULL; // set when the data folder is ready for fil
 static SemaphoreHandle_t log_mutex; // one writer at a time: each write reads and rewrites a file
 static uint32_t log_seq;            // event number in this boot
 
+// Before dataBase_init_logs the files are not ready, so callers get ESP_ERR_INVALID_STATE.
+// Writers wait up to 10 s: a critical event rewrites three files, and dropping a concurrent
+// event would lose exactly the history support needs.
 static bool log_lock(void) {
-    if (log_mutex == NULL) {
-        return true; // before dataBase_init_logs: the files do not exist yet, so the write fails cleanly
-    }
-    return xSemaphoreTake(log_mutex, pdMS_TO_TICKS(2000)) == pdTRUE;
+    return log_mutex != NULL && xSemaphoreTake(log_mutex, pdMS_TO_TICKS(10000)) == pdTRUE;
 }
 
 static void log_unlock(void) {
-    if (log_mutex != NULL) {
-        xSemaphoreGive(log_mutex);
+    xSemaphoreGive(log_mutex);
+}
+
+static esp_err_t lock_failed(void) {
+    if (log_mutex == NULL) {
+        return ESP_ERR_INVALID_STATE;
     }
+    ESP_LOGW(TAG, "Event log busy for 10 s, event not saved");
+    return ESP_ERR_TIMEOUT;
 }
 
 
@@ -475,7 +481,7 @@ static esp_err_t append_event(const char* file_name, const char* array_key, cons
 esp_err_t dataBase_log_event(const char* event_type, const char* level, const char* message, const char* data) {
     const char* lvl = log_level_normalize(level);
     if (!log_lock()) {
-        return ESP_ERR_TIMEOUT;
+        return lock_failed();
     }
     time_t now;
     time(&now);
@@ -579,7 +585,7 @@ esp_err_t dataBase_init_error_logs(void) {
 // Log an error event (persistent)
 esp_err_t dataBase_log_error(const char* event_type, const char* level, const char* message, const char* data) {
     if (!log_lock()) {
-        return ESP_ERR_TIMEOUT;
+        return lock_failed();
     }
     time_t now;
     time(&now);
@@ -647,7 +653,7 @@ esp_err_t dataBase_clear_error_logs(void) {
     
     if (!log_lock()) {
         cJSON_Delete(root);
-        return ESP_ERR_TIMEOUT;
+        return lock_failed();
     }
     esp_err_t ret = dataBase_write_json_file(error_logs_path, root);
     log_unlock();
@@ -704,7 +710,7 @@ esp_err_t dataBase_init_critical_logs(void) {
 // Log a critical event (persistent)
 esp_err_t dataBase_log_critical(const char* event_type, const char* level, const char* message, const char* data) {
     if (!log_lock()) {
-        return ESP_ERR_TIMEOUT;
+        return lock_failed();
     }
     time_t now;
     time(&now);
@@ -772,7 +778,7 @@ esp_err_t dataBase_clear_critical_logs(void) {
     
     if (!log_lock()) {
         cJSON_Delete(root);
-        return ESP_ERR_TIMEOUT;
+        return lock_failed();
     }
     esp_err_t ret = dataBase_write_json_file(critical_logs_path, root);
     log_unlock();

@@ -13,9 +13,11 @@ import {
   eventJson,
   fetchLogData,
   isProblem,
+  markOf,
   matches,
   needsAttention,
   parseConsoleLine,
+  parseMark,
   rowDay,
   rowTime,
   type ConsoleLine,
@@ -23,6 +25,7 @@ import {
   type Level,
   type LogData,
   type LogEntry,
+  type SeenMark,
 } from "./events";
 
 const POLL_MS = 10_000;
@@ -97,17 +100,17 @@ function stamp(): string {
   return new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
 }
 
-function readSeen(): string | null {
+function readSeen(): SeenMark | null {
   try {
-    return window.localStorage.getItem(SEEN_KEY);
+    return parseMark(window.localStorage.getItem(SEEN_KEY));
   } catch {
     return null;
   }
 }
 
-function writeSeen(id: string) {
+function writeSeen(mark: SeenMark) {
   try {
-    window.localStorage.setItem(SEEN_KEY, id);
+    window.localStorage.setItem(SEEN_KEY, JSON.stringify(mark));
   } catch {
     // Private mode: the card comes back on the next visit.
   }
@@ -508,7 +511,7 @@ function EventsView() {
   const wide = useWide();
   const [filters, setFilters] = useState<Filters>({ levels: new Set(), areas: new Set(), text: "" });
   const [selectedId, setSelectedId] = useState<string | null>(eventFromUrl);
-  const [seen, setSeen] = useState<string | null>(readSeen);
+  const [seen, setSeen] = useState<SeenMark | null>(readSeen);
 
   const all = useMemo(() => data?.entries ?? [], [data]);
   const shown = useMemo(() => all.filter((e) => matches(e, filters)), [all, filters]);
@@ -543,8 +546,9 @@ function EventsView() {
   };
   const markSeen = () => {
     if (all[0]) {
-      writeSeen(all[0].id);
-      setSeen(all[0].id);
+      const mark = markOf(all[0]);
+      writeSeen(mark);
+      setSeen(mark);
     }
   };
 
@@ -716,6 +720,8 @@ function ConsoleView() {
       if (typeof message.data !== "string") return;
       const parsed = message.data.split("\n").filter((l) => l.trim() !== "").map(parseConsoleLine);
       buffer.current.push(...parsed);
+      // Keep only what the view can show, also while paused.
+      if (buffer.current.length > CONSOLE_MAX_LINES) buffer.current = buffer.current.slice(-CONSOLE_MAX_LINES);
     };
     // Batch new lines so a busy log does not redraw the page for every line.
     const flush = setInterval(() => {

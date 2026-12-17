@@ -4,8 +4,10 @@ import {
   bucketByHour,
   describe as describeEvent,
   matches,
+  markOf,
   mergeEvents,
   needsAttention,
+  parseMark,
   normalizeLevel,
   parseConsoleLine,
   parseEvent,
@@ -55,6 +57,16 @@ describe("mergeEvents", () => {
     expect(merged.map((e) => e.id)).toEqual(["7-2", "7-1", "7-0"]);
   });
 
+  it("puts numbered events before older unnumbered ones, in one consistent order", () => {
+    const merged = mergeEvents([
+      { timestamp: T + 9999, type: "system", level: "info", message: "old but late clock" },
+      raw(1, "info", "a"),
+      { timestamp: T - 10, type: "system", level: "info", message: "old" },
+      raw(2, "info", "b"),
+    ]);
+    expect(merged.map((e) => e.message)).toEqual(["b", "a", "old but late clock", "old"]);
+  });
+
   it("keeps the order of one boot when the clock was not set", () => {
     const merged = mergeEvents([
       { ...raw(1, "info", "a"), timestamp: 50 },
@@ -79,8 +91,16 @@ describe("filters and attention", () => {
 
   it("lists warnings and worse that came after the seen mark", () => {
     expect(needsAttention(entries, null).map((e) => e.seq)).toEqual([3, 2]);
-    expect(needsAttention(entries, "7-3")).toEqual([]);
-    expect(needsAttention(entries, "7-2").map((e) => e.seq)).toEqual([3]);
+    expect(needsAttention(entries, markOf(entries[0]))).toEqual([]);
+    expect(needsAttention(entries, markOf(entries[1])).map((e) => e.seq)).toEqual([3]);
+  });
+
+  it("keeps the seen mark after the marked event rotates out", () => {
+    const mark = { boot: 7, seq: 2, time: T + 120 };
+    const later = mergeEvents([raw(3, "critical", "x"), raw(5, "warning", "y")]);
+    expect(needsAttention(later, mark).map((e) => e.seq)).toEqual([5, 3]);
+    expect(needsAttention(later, { boot: 7, seq: 9, time: 0 })).toEqual([]);
+    expect(parseMark("7-3")).toBeNull();
   });
 
   it("finds the events around one event", () => {

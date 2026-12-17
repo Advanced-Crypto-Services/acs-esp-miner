@@ -101,8 +101,9 @@ static const char * mask_after(writer_t * w, const char * from, const char * key
     const char * value = k + strlen(key);
     put(w, from, (size_t) (value - from));
     put_str(w, "***");
+    // A password can hold spaces, commas and quotes, so hide everything to the end of the line.
     const char * end = value;
-    while (*end != '\0' && *end != ' ' && *end != '\n' && *end != '\r' && *end != ',' && *end != '"') {
+    while (*end != '\0' && *end != '\n' && *end != '\r') {
         end++;
     }
     return end;

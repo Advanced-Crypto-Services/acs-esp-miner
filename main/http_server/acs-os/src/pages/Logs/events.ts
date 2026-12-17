@@ -117,12 +117,19 @@ export function parseEvent(raw: unknown): LogEntry | null {
   };
 }
 
-/** Newer first. Events from one boot keep their order even when the clock was not set. */
+/**
+ * Newer first. Events with boot and seq sort by them (they keep their order when the clock
+ * was not set). Older events without them came from earlier firmware, so they sort after
+ * every numbered event, by time. One rule for every pair keeps the sort consistent.
+ */
 export function compareEvents(a: LogEntry, b: LogEntry): number {
-  if (a.boot != null && b.boot != null && a.seq != null && b.seq != null) {
-    if (a.boot !== b.boot) return b.boot - a.boot;
-    return b.seq - a.seq;
+  const aNumbered = a.boot != null && a.seq != null;
+  const bNumbered = b.boot != null && b.seq != null;
+  if (aNumbered && bNumbered) {
+    if (a.boot !== b.boot) return (b.boot as number) - (a.boot as number);
+    return (b.seq as number) - (a.seq as number);
   }
+  if (aNumbered !== bNumbered) return aNumbered ? -1 : 1;
   return b.time - a.time;
 }
 
@@ -194,17 +201,35 @@ export function bucketByHour(entries: LogEntry[], now: number, hours: number): B
   return buckets;
 }
 
-/**
- * Warnings and worse that the owner has not marked as seen. `seen` is the id of the newest
- * event when they last marked; events after it count as new.
- */
-export function needsAttention(entries: LogEntry[], seen: string | null): LogEntry[] {
-  const out: LogEntry[] = [];
-  for (const entry of entries) {
-    if (seen && entry.id === seen) break;
-    if (isProblem(entry.level)) out.push(entry);
+/** Where the owner last clicked "Mark all as seen": the position of the newest event then. */
+export interface SeenMark {
+  boot: number | null;
+  seq: number | null;
+  time: number;
+}
+
+export function markOf(entry: LogEntry): SeenMark {
+  return { boot: entry.boot, seq: entry.seq, time: entry.time };
+}
+
+export function parseMark(text: string | null): SeenMark | null {
+  if (!text) return null;
+  try {
+    const value = JSON.parse(text) as Partial<SeenMark>;
+    if (typeof value.time !== "number") return null;
+    return { boot: num(value.boot), seq: num(value.seq), time: value.time };
+  } catch {
+    return null; // an older format: show everything once
   }
-  return out;
+}
+
+/**
+ * Warnings and worse after the seen mark. The mark is a position, not an event id, so it
+ * still works after the marked event has rotated out of the log.
+ */
+export function needsAttention(entries: LogEntry[], seen: SeenMark | null): LogEntry[] {
+  const mark = seen ? ({ ...seen, id: "", area: "", level: "info", message: "", data: null, ctx: null, uptime: null } as LogEntry) : null;
+  return entries.filter((e) => isProblem(e.level) && (!mark || compareEvents(e, mark) < 0));
 }
 
 /** The `radius` events before and after `entry` in the full list (newest first). */

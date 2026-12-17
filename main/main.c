@@ -62,6 +62,7 @@ void app_main(void)
     factory_reset_boot_check();
 
     // Count this boot and why it happened, for support
+    log_output_start();
     diagnostics_init();
 
     //parse the NVS config into GLOBAL_STATE
