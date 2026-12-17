@@ -25,6 +25,7 @@ SRCS
     "./http_server/http_server.c"
     "./http_server/theme_api.c"
     "./database/dataBase.c"
+    "log_context.c"
     "./self_test/self_test.c"
     "./tasks/stratum_task.c"
     "./tasks/create_jobs_task.c"

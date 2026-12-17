@@ -4,4 +4,7 @@
 
 esp_err_t start_rest_server(void *pvParameters);
 
+/** Route ESP_LOG output through the secret filter (serial and live console). Call early in app_main. */
+void log_output_start(void);
+
 #endif

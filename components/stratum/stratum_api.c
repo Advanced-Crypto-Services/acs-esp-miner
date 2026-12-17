@@ -369,7 +369,8 @@ int STRATUM_V1_authenticate(int socket, const char * username, const char * pass
     char authorize_msg[BUFFER_SIZE];
     sprintf(authorize_msg, "{\"id\": %d, \"method\": \"mining.authorize\", \"params\": [\"%s\", \"%s\"]}\n", send_uid++, username,
             pass);
-    debug_stratum_tx(authorize_msg);
+    // Never log this message: it holds the pool user (wallet address) and the pool password.
+    ESP_LOGI(TAG, "tx: mining.authorize (user and password hidden)");
 
     return write(socket, authorize_msg, strlen(authorize_msg));
 }

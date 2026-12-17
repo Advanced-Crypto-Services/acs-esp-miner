@@ -365,6 +365,30 @@ Get allowed methods for themes endpoint.
 
 ### Event Logging
 
+#### Event fields
+Every event in the three logs below has these fields. Events written by older firmware have only
+`timestamp`, `type`, `level`, `message` and `data`.
+
+| Field | Meaning |
+|---|---|
+| `timestamp` | Unix seconds. Below 1700000000 means the clock was not set yet (no NTP). |
+| `boot` | Boot number of the session that wrote the event (from `/api/system/diagnostics`). |
+| `seq` | Event number in that boot. `boot` and `seq` together are the event id (`"14-8"`). |
+| `uptime` | Seconds since that boot. |
+| `type` | Area: `system`, `power`, `network`, `mining`, `settings`, `theme`. |
+| `level` | `debug`, `info`, `warning`, `error` or `critical`. The firmware writes `"warn"` as `"warning"`. |
+| `message` | What happened, in one line. |
+| `data` | Details for this kind of event (object or string), if any. |
+| `ctx` | The miner at that moment: `fw`, `freeHeap` (bytes), `rssi` (dBm), and once the miner runs `temp` and `vrTemp` (°C), `fanRpm`, `fanPct`, `frequency` (MHz), `voltage` (input mV), `power` (W), `hashRate` (GH/s), `pool` (`primary` or `fallback`), `overheat` (bool). Cached values only. |
+
+Limits: the recent log keeps the newest 100 events, the error log 200 and the critical log 100.
+`totalErrors` and `totalCritical` count every event since the log was last cleared.
+An error or critical event is in the recent log and in its own log with the same `boot` and `seq`.
+
+The live console (`/api/ws`, one browser at a time) streams the raw ESP-IDF log. It hides the
+pool user and password of `mining.authorize`, shortens the user in `mining.submit` and hides
+`Password: ...` values.
+
 #### GET `/api/logs/recent`
 Get recent system event logs.
 
@@ -401,7 +425,7 @@ Get recent system event logs.
 }
 ```
 
-#### GET `/api/logs/errors`
+#### GET `/api/logs/error`
 Get persistent error logs (errors and critical events only).
 
 **Query Parameters:**
@@ -620,7 +644,7 @@ const logData = await logs.json();
 console.log('Recent events:', logData.events);
 
 // Get error logs
-const errorLogs = await fetch('/api/logs/errors?limit=20');
+const errorLogs = await fetch('/api/logs/error?limit=20');
 const errorData = await errorLogs.json();
 console.log('Error events:', errorData.errors);
 console.log('Total errors:', errorData.totalErrors);
@@ -650,7 +674,7 @@ curl -X PATCH http://192.168.1.100/api/system \
 curl -X GET "http://192.168.1.100/api/logs/recent?limit=20"
 
 # Get error logs
-curl -X GET "http://192.168.1.100/api/logs/errors?limit=50"
+curl -X GET "http://192.168.1.100/api/logs/error?limit=50"
 
 # Get critical logs
 curl -X GET "http://192.168.1.100/api/logs/critical?limit=25"

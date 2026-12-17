@@ -3,6 +3,7 @@
 #include "recovery_page.h"
 #include "theme_api.h"  // Add theme API include
 #include "dataBase.h"  // Add database API include
+#include "log_util.h"
 #include "cJSON.h"
 #include "esp_chip_info.h"
 #include "esp_http_server.h"
@@ -14,6 +15,7 @@
 #include "esp_vfs.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "global_state.h"
 #include "nvs_config.h"
@@ -1276,46 +1278,57 @@ esp_err_t POST_OTA_update(httpd_req_t * req)
 
 #define MAX_LOG_BUFFER_SIZE 1024  // Define maximum log message size
 static char log_buffer[MAX_LOG_BUFFER_SIZE];  // Pre-allocated buffer for log messages
+static char log_masked[MAX_LOG_BUFFER_SIZE];  // log_buffer with secrets hidden
+static SemaphoreHandle_t log_output_mutex;    // the two buffers are shared by every task that logs
+static volatile bool log_to_websocket;        // true while a browser watches /api/ws
 
-int log_to_queue(const char * format, va_list args)
+// Every ESP_LOG line passes through here from boot (log_output_start), so serial and the live
+// console both get the line with pool users and passwords hidden (log_util.c).
+static int log_vprintf(const char * format, va_list args)
 {
+    if (log_output_mutex == NULL || xSemaphoreTake(log_output_mutex, portMAX_DELAY) != pdTRUE) {
+        return 0;
+    }
+
     va_list args_copy;
     va_copy(args_copy, args);
-
-    // Format the string into the pre-allocated buffer
     int written = vsnprintf(log_buffer, MAX_LOG_BUFFER_SIZE - 1, format, args_copy);
     va_end(args_copy);
-
     if (written < 0) {
+        xSemaphoreGive(log_output_mutex);
         return 0;  // Formatting error
     }
 
-    // Ensure the log message ends with a newline
-    size_t len = strlen(log_buffer);
-    if (len > 0 && log_buffer[len - 1] != '\n') {
-        if (len < MAX_LOG_BUFFER_SIZE - 2) {  // Check if we have space for \n\0
-            log_buffer[len] = '\n';
-            log_buffer[len + 1] = '\0';
-            len++;
+    size_t len = log_mask_secrets(log_buffer, log_masked, MAX_LOG_BUFFER_SIZE);
+    printf("%s", log_masked);
+
+    if (log_to_websocket && log_queue != NULL) {
+        // The console shows one line per message: end it with a newline if there is room
+        if (len > 0 && log_masked[len - 1] != '\n' && len < MAX_LOG_BUFFER_SIZE - 1) {
+            log_masked[len++] = '\n';
+            log_masked[len] = '\0';
+        }
+        char *queue_message = pvPortMalloc(len + 1);
+        if (queue_message != NULL) {
+            memcpy(queue_message, log_masked, len + 1);
+            if (xQueueSendToBack(log_queue, (void*)&queue_message, (TickType_t) 0) != pdPASS) {
+                vPortFree(queue_message);
+            }
         }
     }
 
-    // Print to standard output
-    printf("%s", log_buffer);
+    xSemaphoreGive(log_output_mutex);
+    return written;
+}
 
-    // Create a copy of the message for the queue
-    char *queue_message = pvPortMalloc(len + 1);
-    if (queue_message == NULL) {
-        return 0;  // Memory allocation failed
+void log_output_start(void)
+{
+    if (log_output_mutex == NULL) {
+        log_output_mutex = xSemaphoreCreateMutex();
     }
-    strncpy(queue_message, log_buffer, len);
-    queue_message[len] = '\0';
-
-    if (xQueueSendToBack(log_queue, (void*)&queue_message, (TickType_t) 0) != pdPASS) {
-        vPortFree(queue_message);
+    if (log_output_mutex != NULL) {
+        esp_log_set_vprintf(log_vprintf);
     }
-
-    return 0;
 }
 
 #define MAX_WS_FRAME_SIZE 1024  // Define maximum WebSocket frame size
@@ -1347,7 +1360,7 @@ void send_log_to_websocket(char *message)
     if (server != NULL && fd >= 0) {
         // Send the WebSocket frame asynchronously
         if (httpd_ws_send_frame_async(server, fd, &ws_pkt) != ESP_OK) {
-            esp_log_set_vprintf(vprintf);
+            log_to_websocket = false;
         }
     }
 
@@ -1368,7 +1381,8 @@ esp_err_t echo_handler(httpd_req_t * req)
     if (req->method == HTTP_GET) {
         ESP_LOGI(TAG, "Handshake done, the new connection was opened");
         fd = httpd_req_to_sockfd(req);
-        esp_log_set_vprintf(log_to_queue);
+        log_output_start();
+        log_to_websocket = true;
         return ESP_OK;
     }
     return ESP_OK;
