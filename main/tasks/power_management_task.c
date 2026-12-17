@@ -12,6 +12,8 @@
 #include "asic_reset.h"
 #include "acs_autotune.h"
 #include "acs_event_log.h"
+#include "acs_presets.h"
+#include "esp_timer.h"
 #include "driver/uart.h"
 
 #define POLL_RATE 100
@@ -26,7 +28,13 @@
 #define TPS546_THROTTLE_TEMP 105.0
 #define TPS546_MAX_TEMP 145.0
 
-#define ASIC_REDUCTION 100.0
+
+// ACS overheat policy (see PR 72): upstream's mining_stop() on every board,
+// at least 5 min off, resume at the balanced preset with auto fan, and stay
+// off after OVERHEAT_LATCH_TRIPS trips within OVERHEAT_LATCH_WINDOW_US.
+#define OVERHEAT_MIN_COOLING_CYCLES 60   // x 5 s = 5 min
+#define OVERHEAT_LATCH_TRIPS 3
+#define OVERHEAT_LATCH_WINDOW_US (60LL * 60 * 1000000)
 
 static const char * TAG = "power_management";
 
@@ -116,6 +124,19 @@ void POWER_MANAGEMENT_task(void * pvParameters)
     PowerManagementModule * power_management = &GLOBAL_STATE->POWER_MANAGEMENT_MODULE;
     SystemModule * sys_module = &GLOBAL_STATE->SYSTEM_MODULE;
 
+    // A restart after an overheat latch (or a power cut during a cool-down)
+    // starts at the balanced preset with auto fan, and clears the flag.
+    if (nvs_config_get_bool(NVS_CONFIG_OVERHEAT_MODE)) {
+        if (!acs_apply_preset(GLOBAL_STATE, "balanced")) {
+            nvs_config_set_u16(NVS_CONFIG_ASIC_VOLTAGE, GLOBAL_STATE->DEVICE_CONFIG.family.asic.default_voltage_mv);
+            nvs_config_set_float(NVS_CONFIG_ASIC_FREQUENCY, GLOBAL_STATE->DEVICE_CONFIG.family.asic.default_frequency_mhz);
+        }
+        nvs_config_set_bool(NVS_CONFIG_AUTO_FAN_SPEED, true);
+        nvs_config_set_bool(NVS_CONFIG_OVERHEAT_MODE, false);
+        sys_module->overheat_mode = false;
+        acs_event_log("power", "info", "Started after overheat - balanced preset, auto fan", NULL);
+    }
+
     POWER_MANAGEMENT_init_frequency(GLOBAL_STATE);
     
     float last_asic_frequency = power_management->frequency_value;
@@ -126,6 +147,8 @@ void POWER_MANAGEMENT_task(void * pvParameters)
     uint16_t last_known_asic_voltage = 0;
     float last_known_asic_frequency = 0.0;
     bool is_paused = false;
+    bool overheat_latched = false;
+    int64_t overheat_trips_us[OVERHEAT_LATCH_TRIPS] = {0};
 
     while (1) {
         if (GLOBAL_STATE->SELF_TEST_MODULE.is_finished) {
@@ -142,6 +165,14 @@ void POWER_MANAGEMENT_task(void * pvParameters)
         power_management->chip_temp2_avg = Thermal_get_chip_temp2(GLOBAL_STATE);
 
         power_management->vr_temp = Power_get_vreg_temp(GLOBAL_STATE);
+        // Latched off after repeated overheats: keep reading temperatures
+        // (done above), keep the fan at 100%,
+        // and ignore pause/resume until a manual restart.
+        if (overheat_latched) {
+            vTaskDelay(POLL_RATE / portTICK_PERIOD_MS);
+            continue;
+        }
+
         // User pause, hardware fault, or all pools unreachable
         bool wants_stop = sys_module->mining_paused || sys_module->hardware_fault || sys_module->pools_unavailable;
         if (wants_stop && !is_paused) {
@@ -174,22 +205,40 @@ void POWER_MANAGEMENT_task(void * pvParameters)
             nvs_config_set_bool(NVS_CONFIG_AUTO_FAN_SPEED, false);
             nvs_config_set_u16(NVS_CONFIG_MANUAL_FAN_SPEED, 100);
             nvs_config_set_bool(NVS_CONFIG_OVERHEAT_MODE, true);
+            sys_module->overheat_mode = true; // the display reads this during the cool-down
             ESP_LOGW(TAG, "Entering safe mode due to overheat condition. System operation halted.");
+
+            // Count trips: lifetime total in NVS (support only), and the last
+            // OVERHEAT_LATCH_TRIPS in RAM for the latch rule.
+            uint16_t lifetime_trips = nvs_config_get_u16(NVS_CONFIG_OVERHEAT_COUNT) + 1;
+            nvs_config_set_u16(NVS_CONFIG_OVERHEAT_COUNT, lifetime_trips);
+            int64_t now_us = esp_timer_get_time();
+            for (int i = 0; i < OVERHEAT_LATCH_TRIPS - 1; i++) overheat_trips_us[i] = overheat_trips_us[i + 1];
+            overheat_trips_us[OVERHEAT_LATCH_TRIPS - 1] = now_us;
+            bool latch = overheat_trips_us[0] != 0 && (now_us - overheat_trips_us[0]) < OVERHEAT_LATCH_WINDOW_US;
             {
-                char data[96];
-                snprintf(data, sizeof(data), "{\"asicTemp\":%.1f,\"vrTemp\":%.1f}",
-                         power_management->chip_temp_avg, power_management->vr_temp);
-                acs_event_log("power", "critical", "Overheat - safe mode", data);
+                char data[128];
+                snprintf(data, sizeof(data), "{\"asicTemp\":%.1f,\"vrTemp\":%.1f,\"overheatCount\":%u}",
+                         power_management->chip_temp_avg, power_management->vr_temp, lifetime_trips);
+                acs_event_log("power", "critical",
+                              latch ? "Overheat 3 times in 1 hour - mining stopped until restart" : "Overheat - safe mode",
+                              data);
             }
             mining_stop(GLOBAL_STATE);
+
+            if (latch) {
+                ESP_LOGE(TAG, "%d overheats within 1 hour. Mining stays off until a manual restart.", OVERHEAT_LATCH_TRIPS);
+                overheat_latched = true;
+                continue;
+            }
             
             // Note: ASIC temperature readings are invalid when ASIC is powered down (returns -1)
             // For 600-series boards that use ASIC thermal diode, we rely on VR temp and fixed cooling time
             // For boards with EMC internal temp sensor, readings remain valid
             bool asic_temp_valid = GLOBAL_STATE->DEVICE_CONFIG.emc_internal_temp;
             int cooling_cycles = 0;
-            const int MIN_COOLING_CYCLES = 6; // Minimum 30 seconds cooling
-            
+            const int MIN_COOLING_CYCLES = OVERHEAT_MIN_COOLING_CYCLES;
+
             while (cooling_cycles < MIN_COOLING_CYCLES || power_management->vr_temp > TPS546_THROTTLE_TEMP - 10) {
                 vTaskDelay(5000 / portTICK_PERIOD_MS); // Wait 5 seconds
                 cooling_cycles++;
@@ -215,22 +264,27 @@ void POWER_MANAGEMENT_task(void * pvParameters)
             }
             ESP_LOGI(TAG, "Temperature normalized after %d cooling cycles. Reinitializing ASIC...", cooling_cycles);
             
-            uint16_t reduced_voltage = last_known_asic_voltage > ASIC_REDUCTION ? last_known_asic_voltage - ASIC_REDUCTION : 1000;
-            float reduced_asic_frequency = last_known_asic_frequency > ASIC_REDUCTION ? last_known_asic_frequency - ASIC_REDUCTION : 400.0;
-            
-            nvs_config_set_u16(NVS_CONFIG_ASIC_VOLTAGE, reduced_voltage);
-            nvs_config_set_float(NVS_CONFIG_ASIC_FREQUENCY, reduced_asic_frequency);
-            
-            ESP_LOGI(TAG, "Restoring at reduced settings: %umV (was %umV), %.0f MHz (was %.0f MHz)",
-                     reduced_voltage, last_known_asic_voltage, reduced_asic_frequency, last_known_asic_frequency);
+            // Resume at the ACS balanced preset; families without ACS presets
+            // resume at the board defaults. Upstream instead stepped down by
+            // 100 mV / 100 MHz for good, with no lower limit.
+            if (!acs_apply_preset(GLOBAL_STATE, "balanced")) {
+                nvs_config_set_u16(NVS_CONFIG_ASIC_VOLTAGE, GLOBAL_STATE->DEVICE_CONFIG.family.asic.default_voltage_mv);
+                nvs_config_set_float(NVS_CONFIG_ASIC_FREQUENCY, GLOBAL_STATE->DEVICE_CONFIG.family.asic.default_frequency_mhz);
+            }
+            // Auto fan, not the preset's fixed speed and not upstream's 100% for good.
+            nvs_config_set_bool(NVS_CONFIG_AUTO_FAN_SPEED, true);
+
+            ESP_LOGI(TAG, "Restoring at %umV, %.0f MHz (was %umV, %.0f MHz)",
+                     nvs_config_get_u16(NVS_CONFIG_ASIC_VOLTAGE), nvs_config_get_float(NVS_CONFIG_ASIC_FREQUENCY),
+                     last_known_asic_voltage, last_known_asic_frequency);
 
             uint8_t chip_count = mining_start(GLOBAL_STATE);
 
             if (chip_count > 0) {
-                // Frequency reduction will now be applied by normal power management loop
+                // The normal loop below applies the new settings.
                 nvs_config_set_bool(NVS_CONFIG_OVERHEAT_MODE, false);
-                ESP_LOGI(TAG, "Resuming normal operation. Reduced frequency (%.0f MHz) will be applied automatically.", reduced_asic_frequency);
-                acs_event_log("power", "warning", "Overheat - resumed at reduced settings", NULL);
+                ESP_LOGI(TAG, "Resuming normal operation after overheat.");
+                acs_event_log("power", "warning", "Overheat - resumed at balanced preset, auto fan", NULL);
             }
         }
 

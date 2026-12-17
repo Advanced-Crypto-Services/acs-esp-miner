@@ -134,6 +134,7 @@ static Settings settings[NVS_CONFIG_COUNT] = {
     [NVS_CONFIG_USER_AGENT_PRODUCT]                    = {.nvs_key_name = "uaproduct",       .type = TYPE_STR,   .default_value = {.str = CONFIG_STRATUM_USER_AGENT_PRODUCT},           .min = 1,  .max = STRATUM_USER_AGENT_PRODUCT_MAX - 1},
     [NVS_CONFIG_AUTOTUNE_FLAG]                         = {.nvs_key_name = "autotune",        .type = TYPE_U16,   .default_value = {.u16 = 1},                                           .min = 0,  .max = 1},
     [NVS_CONFIG_THEME_NAME]                            = {.nvs_key_name = "themename",       .type = TYPE_U16,   .default_value = {.u16 = 0},                                           .min = 0,  .max = 5},
+    [NVS_CONFIG_OVERHEAT_COUNT]                        = {.nvs_key_name = "overheat",        .type = TYPE_U16,   .default_value = {.u16 = 0},                                           .min = 0,  .max = UINT16_MAX},
     [NVS_CONFIG_AUTOTUNE_PRESET]                       = {.nvs_key_name = "preset",          .type = TYPE_STR,   .default_value = {.str = ""},                                          .min = 0,  .max = 32},
 };
 
