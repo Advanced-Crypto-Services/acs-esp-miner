@@ -1304,3 +1304,18 @@ export async function postYouTubeStatsToESP(data: {
     };
   }
 }
+
+/**
+ * PATCH /api/system with any settings fields (see APIreadme.md). Throws on an HTTP error.
+ * Never log the body: it can hold the Wi-Fi or pool password.
+ */
+export async function patchSystem(body: Record<string, unknown>): Promise<void> {
+  const response = await fetch("/api/system", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    throw new Error(`The miner refused the change (HTTP ${response.status})`);
+  }
+}

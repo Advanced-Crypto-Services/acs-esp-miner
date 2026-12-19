@@ -1,4 +1,6 @@
 #include "esp_log.h"
+#include "dataBase.h"
+#include <stdio.h>
 // #include "addr_from_stdin.h"
 #include "bm1397.h"
 #include "connect.h"
@@ -41,6 +43,14 @@ bool is_wifi_connected() {
     } else {
         return false;
     }
+}
+
+/** Log a pool event for the Pool and Logs pages: host and port only, never the user or password. */
+static void log_pool_event(const char * level, const char * message, const char * url, uint16_t port, bool fallback)
+{
+    char data[160];
+    snprintf(data, sizeof(data), "{\"pool\":\"%s:%u\",\"fallback\":%s}", url ? url : "", port, fallback ? "true" : "false");
+    dataBase_log_event("mining", level, message, data);
 }
 
 void cleanQueue(GlobalState * GLOBAL_STATE) {
@@ -131,6 +141,8 @@ void stratum_primary_heartbeat(void * pvParameters)
         if (GLOBAL_STATE->SYSTEM_MODULE.is_using_fallback) {
             ESP_LOGI(TAG, "Heartbeat successful and in fallback mode. Switching back to primary.");
             GLOBAL_STATE->SYSTEM_MODULE.is_using_fallback = false;
+            log_pool_event("info", "Primary pool answered again. Moving back to primary",
+                           GLOBAL_STATE->SYSTEM_MODULE.pool_url, GLOBAL_STATE->SYSTEM_MODULE.pool_port, false);
             stratum_close_connection(GLOBAL_STATE);
             vTaskDelay(60000 / portTICK_PERIOD_MS);
             continue;
@@ -153,6 +165,7 @@ void stratum_task(void * pvParameters)
     int addr_family = AF_INET;
     int ip_protocol = IPPROTO_IP;
     int retry_attempts = 0;
+    int logged_target = -1; // is_using_fallback at the last "connected" event; -1 before the first
     int retry_critical_attempts = 0;
     struct timeval timeout = {};
     timeout.tv_sec = 5;
@@ -180,6 +193,13 @@ void stratum_task(void * pvParameters)
 
             GLOBAL_STATE->SYSTEM_MODULE.is_using_fallback = !GLOBAL_STATE->SYSTEM_MODULE.is_using_fallback;
             ESP_LOGI(TAG, "Switching target due to too many failures (retries: %d)...", retry_attempts);
+            if (GLOBAL_STATE->SYSTEM_MODULE.is_using_fallback) {
+                log_pool_event("warning", "Primary pool did not answer. Moving to fallback",
+                               GLOBAL_STATE->SYSTEM_MODULE.fallback_pool_url, GLOBAL_STATE->SYSTEM_MODULE.fallback_pool_port, true);
+            } else {
+                log_pool_event("warning", "Fallback pool did not answer. Moving back to primary",
+                               GLOBAL_STATE->SYSTEM_MODULE.pool_url, GLOBAL_STATE->SYSTEM_MODULE.pool_port, false);
+            }
             retry_attempts = 0;
         }
 
@@ -227,6 +247,12 @@ void stratum_task(void * pvParameters)
             continue;
         }
         retry_attempts = 0;
+        // One "connected" event per boot and per switch, not one per reconnect.
+        if (logged_target != (int) GLOBAL_STATE->SYSTEM_MODULE.is_using_fallback) {
+            logged_target = (int) GLOBAL_STATE->SYSTEM_MODULE.is_using_fallback;
+            log_pool_event("info", logged_target ? "Connected to fallback pool" : "Connected to primary pool",
+                           stratum_url, port, logged_target);
+        }
 
         if (setsockopt(GLOBAL_STATE->sock, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout)) != 0) {
             ESP_LOGE(TAG, "Fail to setsockopt SO_SNDTIMEO");

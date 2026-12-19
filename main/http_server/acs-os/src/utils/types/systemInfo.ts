@@ -53,4 +53,8 @@ export interface SystemInfo {
   autotune_preset?: string;
   status?: "online" | "offline" | "warning";
   ipAddress?: string;
+  /** Signal of the joined Wi-Fi network in dBm. Absent on older firmware or when not joined. */
+  wifiRSSI?: number;
+  /** IP address on the Wi-Fi network. Absent on older firmware or when it has none. */
+  ipv4?: string;
 }

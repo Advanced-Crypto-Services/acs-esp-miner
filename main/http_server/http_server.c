@@ -791,6 +791,18 @@ static esp_err_t GET_system_info(httpd_req_t * req)
     cJSON_AddStringToObject(root, "macAddr", formattedMac);
     cJSON_AddStringToObject(root, "hostname", hostname_buffer);
     cJSON_AddStringToObject(root, "wifiStatus", GLOBAL_STATE->SYSTEM_MODULE.wifi_status);
+    // Station signal and address for the Network page. Absent when not joined to a network.
+    wifi_ap_record_t sta_ap;
+    if (esp_wifi_sta_get_ap_info(&sta_ap) == ESP_OK) {
+        cJSON_AddNumberToObject(root, "wifiRSSI", sta_ap.rssi);
+    }
+    esp_netif_t *sta_netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    esp_netif_ip_info_t sta_ip;
+    if (sta_netif != NULL && esp_netif_get_ip_info(sta_netif, &sta_ip) == ESP_OK && sta_ip.ip.addr != 0) {
+        char ip_text[IP4ADDR_STRLEN_MAX];
+        esp_ip4addr_ntoa(&sta_ip.ip, ip_text, sizeof(ip_text));
+        cJSON_AddStringToObject(root, "ipv4", ip_text);
+    }
     cJSON_AddNumberToObject(root, "sharesAccepted", GLOBAL_STATE->SYSTEM_MODULE.shares_accepted);
     cJSON_AddNumberToObject(root, "sharesRejected", GLOBAL_STATE->SYSTEM_MODULE.shares_rejected);
     cJSON_AddNumberToObject(root, "uptimeSeconds", (esp_timer_get_time() - GLOBAL_STATE->SYSTEM_MODULE.start_time) / 1000000);

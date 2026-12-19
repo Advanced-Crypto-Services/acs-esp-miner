@@ -39,6 +39,8 @@ Get comprehensive system information including mining stats, hardware info, and 
 - `coreVoltage`: Target core voltage in millivolts
 - `asicCount`: Number of ASIC chips
 - `smallCoreCount`: Number of small cores per ASIC
+- `wifiRSSI`: Signal strength of the joined Wi-Fi network in dBm. Absent when not joined
+- `ipv4`: The miner's IP address on the Wi-Fi network. Absent when it has none
 - `isPSRAMAvailable`: `1` when the board has working PSRAM, else `0`
 - `statsWindowSeconds`: How much history `/api/system/statistics` can hold, in seconds. `86400` (24 h) with PSRAM, `7200` (2 h) without, `0` when history is off
 
@@ -64,6 +66,8 @@ Get comprehensive system information including mining stats, hardware info, and 
   "macAddr": "AA:BB:CC:DD:EE:FF",
   "hostname": "esp-miner",
   "wifiStatus": "Connected",
+  "wifiRSSI": -58,
+  "ipv4": "192.168.1.42",
   "sharesAccepted": 150,
   "sharesRejected": 2,
   "uptimeSeconds": 3600,
