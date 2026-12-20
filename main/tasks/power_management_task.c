@@ -252,7 +252,7 @@ static void autotuneOffset(GlobalState * GLOBAL_STATE)
         char data[128];
         snprintf(data, sizeof(data), "{\"currentHashrate\":%.2f,\"hashrateThreshold\":%.2f,\"consecutiveAttempts\":%u}", 
                  currentHashrate, hashrateThreshold, consecutiveLowHashrateAttempts);
-        dataBase_log_event("power", "warn", "Autotune - Low hashrate detected", data);
+        dataBase_log_event("power", "warning", "Autotune - Low hashrate detected", data);
         
         // If we've had 3 consecutive low hashrate attempts, reapply preset
         if (consecutiveLowHashrateAttempts >= 3) {
@@ -332,7 +332,7 @@ static void autotuneOffset(GlobalState * GLOBAL_STATE)
             char data[128];
             snprintf(data, sizeof(data), "{\"frequency\":%u,\"power\":%d,\"maxFrequency\":%u,\"maxPower\":%d}", 
                      currentFrequency, currentPower, GLOBAL_STATE->AUTOTUNE_MODULE.maxFrequency, GLOBAL_STATE->AUTOTUNE_MODULE.maxPower);
-            dataBase_log_event("power", "warn", "Autotune - Frequency or power limit reached, no adjustments possible", data);
+            dataBase_log_event("power", "warning", "Autotune - Frequency or power limit reached, no adjustments possible", data);
 
             return;
         }
@@ -387,7 +387,7 @@ static void autotuneOffset(GlobalState * GLOBAL_STATE)
             snprintf(data, sizeof(data), "{\"currentFrequency\":%u,\"currentVoltage\":%u,\"minFrequency\":%u,\"minVoltage\":%u,\"currentTemperature\":%u}", 
                      currentFrequency, targetDomainVoltage, GLOBAL_STATE->AUTOTUNE_MODULE.minFrequency, 
                      GLOBAL_STATE->AUTOTUNE_MODULE.minDomainVoltage, currentAsicTemp);
-            dataBase_log_event("power", "warn", "Autotune - At minimum limits, no further adjustments possible", data);
+            dataBase_log_event("power", "warning", "Autotune - At minimum limits, no further adjustments possible", data);
             return;
         }
         

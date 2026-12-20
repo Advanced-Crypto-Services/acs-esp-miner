@@ -1,5 +1,6 @@
 import { Container } from "../../components/Container";
 import { PageHeading } from "../../components/PageHeading";
+import { SUPPORT_URL } from "../../components/navigation";
 
 export function Theme() {
   return (
@@ -7,7 +8,7 @@ export function Theme() {
       <PageHeading
         title='Themes'
         subtitle='Theme functionality is temporarily disabled.'
-        link='https://help.advancedcryptoservices.com/en/articles/11517914-themes'
+        link={SUPPORT_URL}
       />
       <div class='rounded-md bg-gray-800 p-6'>
         <div class='text-center'>

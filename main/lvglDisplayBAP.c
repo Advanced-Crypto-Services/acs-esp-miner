@@ -750,7 +750,7 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                             bap_ack = false;
                             break;
                         }
-                        ESP_LOGI("Serial BAP", "Password: %s", password);
+                        ESP_LOGI("Serial BAP", "Password set (%u characters, value hidden)", (unsigned) strlen(password));
                         nvs_config_set_string(NVS_CONFIG_WIFI_PASS, password);
                         break;
                     }
@@ -783,7 +783,7 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                             bap_ack = false;
                             break;
                         }
-                        ESP_LOGI("Serial BAP", "User: %s", user);
+                        ESP_LOGI("Serial BAP", "User set (%u characters, value hidden)", (unsigned) strlen(user));
                         nvs_config_set_string(NVS_CONFIG_STRATUM_USER, user);
                         break;
                     }
@@ -797,7 +797,7 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                             bap_ack = false;
                             break;
                         }
-                        ESP_LOGI("Serial BAP", "Password: %s", password);
+                        ESP_LOGI("Serial BAP", "Password set (%u characters, value hidden)", (unsigned) strlen(password));
                         nvs_config_set_string(NVS_CONFIG_STRATUM_PASS, password);
                         break;
                     }
@@ -830,7 +830,7 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                             bap_ack = false;
                             break;
                         }
-                        ESP_LOGI("Serial BAP", "User: %s", user);
+                        ESP_LOGI("Serial BAP", "User set (%u characters, value hidden)", (unsigned) strlen(user));
                         nvs_config_set_string(NVS_CONFIG_FALLBACK_STRATUM_USER, user);
                         break;
                     }
@@ -844,7 +844,7 @@ int16_t SERIAL_rx_BAP(GlobalState *GLOBAL_STATE, uint8_t *buf, uint16_t size, ui
                             bap_ack = false;
                             break;
                         }
-                        ESP_LOGI("Serial BAP", "Password: %s", password);
+                        ESP_LOGI("Serial BAP", "Password set (%u characters, value hidden)", (unsigned) strlen(password));
                         nvs_config_set_string(NVS_CONFIG_FALLBACK_STRATUM_PASS, password);
                         break;
                     }

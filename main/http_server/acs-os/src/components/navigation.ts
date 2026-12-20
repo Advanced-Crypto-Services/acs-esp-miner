@@ -35,8 +35,12 @@ export const NAV_GROUPS: NavGroup[] = [
 /** Links the top bar's menu button to the drawer it controls. */
 export const MAIN_MENU_ID = "main-menu";
 
-export const SUPPORT_URL =
-  "https://help.advancedcryptoservices.com/en/collections/12812285-bitaxe-support";
+/**
+ * Bitaxe Touch help on ACS Marketplace. The old help.advancedcryptoservices.com
+ * (Intercom) site no longer exists. Point every help link here until the
+ * Marketplace has an article for the topic.
+ */
+export const SUPPORT_URL = "https://marketplace.advancedcryptoservices.com/support/bitaxe-touch";
 
 /** "/" matches only itself; every other link also matches its sub-paths. */
 export function isActivePath(currentPath: string, href: string): boolean {

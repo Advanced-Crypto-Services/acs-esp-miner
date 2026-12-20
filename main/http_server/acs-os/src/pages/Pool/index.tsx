@@ -1,709 +1,441 @@
-import { useState, useEffect } from "preact/hooks";
+/**
+ * Pool page (design P2): status first, then the primary and fallback pools with Edit.
+ * Edit opens the pool tiles (design P3) for one pool. Saving restarts the miner.
+ */
+import { useCallback, useEffect, useState } from "preact/hooks";
 import { ExternalLink } from "lucide-preact";
-import { Button } from "../../components/Button";
-import { getSystemInfo, updatePoolInfo, restartSystem } from "../../utils/api";
+import { getSystemInfo, restartSystem, updatePoolInfo, type SystemInfo } from "../../utils/api";
 import { logger } from "../../utils/logger";
 import { useToast } from "../../context/ToastContext";
-import { Container } from "../../components/Container";
-import { PageHeading } from "../../components/PageHeading";
+import {
+  BUTTON,
+  Card,
+  Dot,
+  INPUT,
+  KICKER,
+  LABEL,
+  LINK,
+  PageHeader,
+  Rows,
+  SaveBar,
+  Status,
+  FOCUS,
+} from "../../components/ui";
+import { CLOCK_IS_SET, formatUptime, fetchLogData, rowTime, type LogEntry } from "../Logs/events";
 import {
   DEFAULT_POOL,
   OTHER_POOL,
   POOL_PRESETS,
   addressError,
-  dashboardLink,
   findPreset,
-  optionForSavedUrl,
   savedPoolLink,
+  splitStratumUser,
 } from "./pools";
+import { draftFromSaved, poolLabel, poolEvents, validateDraft, type PoolDraft, type SavedPool } from "./poolDraft";
+
+const POLL_MS = 10_000;
+const EMPTY = "—";
+
+type Which = "primary" | "fallback";
+
+function savedPools(info: SystemInfo): Record<Which, SavedPool> {
+  return {
+    primary: {
+      url: info.stratumURL || "",
+      port: info.stratumPort || 0,
+      user: info.stratumUser || "",
+      password: info.stratumPassword || "",
+    },
+    fallback: {
+      url: info.fallbackStratumURL || "",
+      port: info.fallbackStratumPort || 0,
+      user: info.fallbackStratumUser || "",
+      password: info.fallbackStratumPassword || "",
+    },
+  };
+}
 
 export function PoolsPage() {
   const { showToast } = useToast();
-  const [formData, setFormData] = useState({
-    primaryPool: {
-      url: "",
-      port: "",
-      password: "",
-      user: "", // BTC payout address for predefined pools
-      accountName: "", // Account name for custom pools
-      workerName: "", // Worker name for custom pools
-    },
-    fallbackPool: {
-      url: "",
-      port: "",
-      password: "",
-      user: "", // BTC payout address for predefined pools
-      accountName: "", // Account name for custom pools
-      workerName: "", // Worker name for custom pools
-    },
-    stratumOption: DEFAULT_POOL.url, // Selected pool option: preset URL or "Other"
-    fallbackOption: "", // Selected fallback pool option: predefined pool URLs, "Other", or empty
-  });
-  const [loading, setLoading] = useState(false);
-  // The pool and address the miner uses now (not the form), for the "Mining on" card.
-  const [saved, setSaved] = useState<{ url: string; port?: number; user: string } | null>(null);
+  const [info, setInfo] = useState<SystemInfo | null>(null);
+  const [events, setEvents] = useState<LogEntry[] | null>(null);
+  const [editing, setEditing] = useState<Which | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setInfo(await getSystemInfo());
+    } catch (error) {
+      logger.error("Failed to load pool settings:", error);
+    }
+  }, []);
 
   useEffect(() => {
-    // Load current settings
-    const loadSettings = async () => {
-      try {
-        const systemInfo = await getSystemInfo();
-        setSaved({
-          url: systemInfo.stratumURL || "",
-          port: systemInfo.stratumPort,
-          user: systemInfo.stratumUser || "",
-        });
-        // With no pool saved, select the default preset (the ACS solo pool).
-        const matchedOption = optionForSavedUrl(systemInfo.stratumURL);
-        const savedURL =
-          matchedOption === OTHER_POOL ? systemInfo.stratumURL || "" : matchedOption;
+    load();
+    const id = window.setInterval(load, POLL_MS);
+    fetchLogData()
+      .then((data) => setEvents(poolEvents(data.entries).slice(0, 5)))
+      .catch(() => setEvents([]));
+    return () => window.clearInterval(id);
+  }, [load]);
 
-                // Parse existing saved data to properly populate form on load
-        const parseExistingUserData = (userField: string, isCustomPool: boolean) => {
-          if (isCustomPool && userField && userField.includes('.')) {
-            const [accountName, ...workerParts] = userField.split('.');
-            return {
-              accountName: accountName || "",
-              workerName: workerParts.join('.') || "ACSBitaxeTouch",
-              user: "",
-            };
-          }
-          return {
-            accountName: "",
-            workerName: isCustomPool ? "ACSBitaxeTouch" : "",
-            user: userField || "",
-          };
-        };
+  const pools = info ? savedPools(info) : null;
+  const link = info ? savedPoolLink(info.stratumURL, info.stratumUser) : null;
 
-        const getPrimaryPoolData = () => {
-          const primaryUserData = parseExistingUserData(systemInfo.stratumUser || "", matchedOption === "Other");
+  return (
+    <div class='flex max-w-6xl flex-col gap-3 pb-8 text-left text-acs-ink md:gap-4'>
+      <PageHeader
+        title='Pool'
+        subtitle='Where this miner sends its work, and where rewards go.'
+        action={
+          link && (
+            <a href={link.url} target='_blank' rel='noopener noreferrer' class={BUTTON}>
+              Pool dashboard
+              <ExternalLink size={14} aria-hidden='true' />
+            </a>
+          )
+        }
+      />
 
-          if (matchedOption === "Other") {
-            // Custom pools - load existing data or defaults
-            return {
-              url: savedURL,
-              port: systemInfo.stratumPort?.toString() || "",
-              password: systemInfo.stratumPassword || "",
-              user: primaryUserData.user,
-              accountName: primaryUserData.accountName,
-              workerName: primaryUserData.workerName,
-            };
-          } else {
-            // Predefined pools use existing data
-            return {
-              url: savedURL,
-              port: systemInfo.stratumPort?.toString() || "",
-              password: systemInfo.stratumPassword || "",
-              user: primaryUserData.user,
-              accountName: primaryUserData.accountName,
-              workerName: primaryUserData.workerName,
-            };
-          }
-        };
+      <StatusCard info={info} />
 
-                const getFallbackPoolData = () => {
-          const fallbackMatchedOption = systemInfo.fallbackStratumURL
-            ? findPreset(systemInfo.fallbackStratumURL)?.url ?? OTHER_POOL
-            : "";
+      {editing && pools ? (
+        <PoolEditor
+          which={editing}
+          pools={pools}
+          onCancel={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            showToast("Pool saved. The miner is restarting.", "success");
+          }}
+          onError={(message) => showToast(message, "error")}
+        />
+      ) : (
+        <div class='grid gap-3 md:grid-cols-2 md:gap-4'>
+          <PoolCard which='primary' info={info} onEdit={() => setEditing("primary")} />
+          <PoolCard which='fallback' info={info} onEdit={() => setEditing("fallback")} />
+        </div>
+      )}
 
-          const fallbackUserData = parseExistingUserData(systemInfo.fallbackStratumUser || "", fallbackMatchedOption === "Other");
+      <EventsCard events={events} />
+    </div>
+  );
+}
 
-          if (fallbackMatchedOption === "Other") {
-            // Custom fallback pools - load existing data or defaults
-            return {
-              url: systemInfo.fallbackStratumURL || "",
-              port: systemInfo.fallbackStratumPort?.toString() || "",
-              password: systemInfo.fallbackStratumPassword || "",
-              user: fallbackUserData.user,
-              accountName: fallbackUserData.accountName,
-              workerName: fallbackUserData.workerName,
-              option: fallbackMatchedOption,
-            };
-          } else {
-            // Predefined fallback pools use existing data
-            return {
-              url: systemInfo.fallbackStratumURL || "",
-              port: systemInfo.fallbackStratumPort?.toString() || "",
-              password: systemInfo.fallbackStratumPassword || "",
-              user: fallbackUserData.user,
-              accountName: fallbackUserData.accountName,
-              workerName: fallbackUserData.workerName,
-              option: fallbackMatchedOption,
-            };
-          }
-        };
+function StatusCard({ info }: { info: SystemInfo | null }) {
+  if (!info) {
+    return (
+      <Card label='Pool status'>
+        <Status tone='muted'>Loading pool status</Status>
+      </Card>
+    );
+  }
+  const fallback = info.isUsingFallbackStratum === 1;
+  const url = fallback ? info.fallbackStratumURL : info.stratumURL;
+  const port = fallback ? info.fallbackStratumPort : info.stratumPort;
+  const mining = info.hashRate > 0 && !!url;
+  const total = info.sharesAccepted + info.sharesRejected;
+  const rejected = total > 0 ? (info.sharesRejected / total) * 100 : 0;
+  const tone = !url ? "danger" : !mining ? "warning" : fallback ? "warning" : "success";
+  const title = !url
+    ? "No pool set"
+    : mining
+      ? `Mining on ${poolLabel(url)}`
+      : `Connecting to ${poolLabel(url)}`;
 
-        const primaryPoolData = getPrimaryPoolData();
-        const fallbackPoolData = getFallbackPoolData();
+  return (
+    <Card label='Pool status'>
+      <div class='flex flex-col gap-1'>
+        <Status tone={tone}>{title}</Status>
+        {url && (
+          <p class='font-mono text-[12px] text-acs-ink-muted'>
+            {fallback ? "fallback" : "primary"} · up {formatUptime(info.uptimeSeconds)}
+          </p>
+        )}
+        {url && (
+          <p class='truncate font-mono text-[12px] text-acs-ink-muted' title={`stratum+tcp://${url}:${port}`}>
+            stratum+tcp://{url}:{port}
+          </p>
+        )}
+      </div>
+      <dl class='mt-3 grid grid-cols-2 gap-3 md:grid-cols-4'>
+        <Stat label='Shares accepted' value={info.sharesAccepted.toLocaleString("en-US")} />
+        <Stat
+          label='Rejected'
+          value={`${info.sharesRejected.toLocaleString("en-US")} · ${rejected.toFixed(1)}%`}
+          tone={rejected > 1 ? "warning" : undefined}
+        />
+        <Stat label='Pool difficulty' value={info.stratumDiff ? info.stratumDiff.toLocaleString("en-US") : EMPTY} />
+        <Stat label='Best share' value={info.bestDiff || EMPTY} />
+      </dl>
+    </Card>
+  );
+}
 
-        setFormData({
-          primaryPool: {
-            url: primaryPoolData.url,
-            port: primaryPoolData.port,
-            password: primaryPoolData.password,
-            user: primaryPoolData.user,
-            accountName: primaryPoolData.accountName,
-            workerName: primaryPoolData.workerName,
-          },
-          fallbackPool: {
-            url: fallbackPoolData.url,
-            port: fallbackPoolData.port,
-            password: fallbackPoolData.password,
-            user: fallbackPoolData.user,
-            accountName: fallbackPoolData.accountName,
-            workerName: fallbackPoolData.workerName,
-          },
-          stratumOption: matchedOption,
-          fallbackOption: fallbackPoolData.option,
-        });
-      } catch (error) {
-        logger.error("Failed to load settings:", error);
-        showToast("Failed to load current settings", "error");
+function Stat({ label, value, tone }: { label: string; value: string; tone?: "warning" }) {
+  return (
+    <div class='flex min-w-0 flex-col gap-1'>
+      <dt class={`${KICKER} flex items-center gap-1.5`}>
+        {tone && <Dot tone={tone} class='size-1.5' />}
+        {label}
+      </dt>
+      <dd class='truncate font-mono text-lg font-semibold'>{value}</dd>
+    </div>
+  );
+}
+
+function PoolCard({ which, info, onEdit }: { which: Which; info: SystemInfo | null; onEdit: () => void }) {
+  const saved = info ? savedPools(info)[which] : null;
+  const inUse = info ? (info.isUsingFallbackStratum === 1) === (which === "fallback") : false;
+  const preset = saved ? findPreset(saved.url) : undefined;
+  const { address, worker } = splitStratumUser(saved?.user ?? "");
+  const title = which === "primary" ? "Primary" : "Fallback";
+
+  return (
+    <Card
+      title={title}
+      aside={
+        <button type='button' class={BUTTON} onClick={onEdit} disabled={!info} aria-label={`Edit ${title.toLowerCase()} pool`}>
+          Edit
+        </button>
       }
-    };
+    >
+      {saved && !saved.url ? (
+        <p class='py-2 text-[13px] text-acs-ink-muted'>
+          {which === "fallback"
+            ? "No fallback set. Add one so the miner keeps working when the primary pool does not answer."
+            : "No pool set. Choose a pool to start mining."}
+        </p>
+      ) : (
+        <>
+          <p class='mb-1 flex items-center gap-2 text-[13px] font-semibold'>
+            <Dot tone={inUse ? "success" : "muted"} />
+            {saved ? poolLabel(saved.url) : EMPTY}
+            <span class='font-normal text-acs-ink-muted'>{inUse ? "in use" : "standby"}</span>
+          </p>
+          <Rows
+            rows={[
+              preset
+                ? { label: "Payout address", value: address ? truncate(address) : EMPTY, title: address }
+                : { label: "Account", value: address || EMPTY },
+              { label: "Worker", value: worker || EMPTY },
+              {
+                label: preset ? "Network" : "Address",
+                value: preset ? preset.network : saved ? `${saved.url}:${saved.port}` : EMPTY,
+              },
+            ]}
+          />
+        </>
+      )}
+    </Card>
+  );
+}
 
-    loadSettings();
-  }, [showToast]);
+/** "Dec 17 14:41" for a clocked event, else the time since boot. */
+function eventWhen(e: LogEntry): string {
+  if (e.time < CLOCK_IS_SET) return rowTime(e);
+  const d = new Date(e.time * 1000);
+  return `${d.toLocaleDateString("en-US", { month: "short", day: "numeric" })} ${rowTime(e).slice(0, 5)}`;
+}
 
-  const handleInputChange = (poolType, field) => (e: Event) => {
-    const target = e.target as HTMLInputElement;
-    setFormData((prev) => ({
-      ...prev,
-      [poolType]: {
-        ...prev[poolType],
-        [field]: target.value,
-      },
-    }));
-  };
+function truncate(text: string): string {
+  return text.length > 20 ? `${text.slice(0, 8)}…${text.slice(-6)}` : text;
+}
 
-  const handleStratumOptionChange = (e: Event) => {
-    const target = e.target as HTMLSelectElement;
-    const option = target.value;
+function EventsCard({ events }: { events: LogEntry[] | null }) {
+  return (
+    <Card title='Recent pool events' aside={<a href='/logs' class={LINK}>All events in Logs</a>}>
+      {events === null ? (
+        <p class='text-[13px] text-acs-ink-muted'>Loading events</p>
+      ) : events.length === 0 ? (
+        <p class='text-[13px] text-acs-ink-muted'>
+          No pool events yet. Connections and moves to the fallback show here.
+        </p>
+      ) : (
+        <ul class='divide-y divide-acs-hairline'>
+          {events.map((e) => (
+            <li key={e.id} class='flex items-center gap-3 py-2 text-[13px]'>
+              <span
+                class={`h-4 w-[3px] shrink-0 rounded-full ${e.level === "warning" ? "bg-acs-warning" : e.level === "error" || e.level === "critical" ? "bg-acs-danger" : "bg-acs-hairline"}`}
+                aria-hidden='true'
+              />
+              <span class='w-24 shrink-0 font-mono sm:w-36 text-[12px] text-acs-ink-muted'>{eventWhen(e)}</span>
+              <span class='min-w-0 flex-1 text-acs-ink-soft sm:truncate'>{e.message}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
 
-    setFormData((prev) => ({
-      ...prev,
-      stratumOption: option,
-      primaryPool: {
-        ...prev.primaryPool,
-        url: option !== "Other" ? option : "",
-        // Clear custom pool fields when switching to "Other"
-        accountName: option === "Other" ? "" : prev.primaryPool.accountName,
-        workerName: option === "Other" ? "ACSBitaxeTouch" : prev.primaryPool.workerName,
-        port: option === "Other" ? "" : prev.primaryPool.port,
-        password: option === "Other" ? "" : prev.primaryPool.password,
-      },
-    }));
-  };
+function PoolEditor({
+  which,
+  pools,
+  onCancel,
+  onSaved,
+  onError,
+}: {
+  which: Which;
+  pools: Record<Which, SavedPool>;
+  onCancel: () => void;
+  onSaved: () => void;
+  onError: (message: string) => void;
+}) {
+  const [draft, setDraft] = useState<PoolDraft>(() =>
+    draftFromSaved(pools[which], which === "primary" ? DEFAULT_POOL.url : "")
+  );
+  const [saving, setSaving] = useState(false);
+  const preset = findPreset(draft.option);
+  const set = (patch: Partial<PoolDraft>) => setDraft((d) => ({ ...d, ...patch }));
+  const addressProblem = preset && draft.address.trim() ? addressError(preset, draft.address) : null;
 
-  const handleFallbackOptionChange = (e: Event) => {
-    const target = e.target as HTMLSelectElement;
-    const option = target.value;
-
-    setFormData((prev) => ({
-      ...prev,
-      fallbackOption: option,
-      fallbackPool: {
-        ...prev.fallbackPool,
-        url: option !== "Other" ? option : "",
-        // Clear custom pool fields when switching to "Other"
-        accountName: option === "Other" ? "" : prev.fallbackPool.accountName,
-        workerName: option === "Other" ? "ACSBitaxeTouch" : prev.fallbackPool.workerName,
-        port: option === "Other" ? "" : prev.fallbackPool.port,
-        password: option === "Other" ? "" : prev.fallbackPool.password,
-      },
-    }));
-  };
-
-  const handleSubmitAndRestart = async (e: Event) => {
-    e.preventDefault();
-    setLoading(true);
-
+  const save = async () => {
+    const err = validateDraft(draft);
+    if (err) {
+      onError(err);
+      return;
+    }
+    setSaving(true);
     try {
-      // Validate primary pool settings
-      if (formData.stratumOption === "Other") {
-        // For custom pools, URL, port, account name and worker name are required
-        if (!formData.primaryPool.url.trim()) {
-          throw new Error("Stratum URL is required for custom pools");
-        }
-        if (!formData.primaryPool.port.trim()) {
-          throw new Error("Port is required for custom pools");
-        }
-        const primaryPort = parseInt(formData.primaryPool.port, 10);
-        if (isNaN(primaryPort)) {
-          throw new Error("Primary port must be a valid number");
-        }
-        if (!formData.primaryPool.accountName.trim()) {
-          throw new Error("Account name is required for custom pools");
-        }
-        if (!formData.primaryPool.workerName.trim()) {
-          throw new Error("Worker name is required for custom pools");
-        }
-      } else {
-        // For preset pools, the payout address must suit the pool's network
-        const preset = findPreset(formData.stratumOption);
-        const err = preset ? addressError(preset, formData.primaryPool.user) : null;
-        if (err) {
-          throw new Error(err);
-        }
-      }
-
-      // Validate fallback pool settings
-      let fallbackPort = null;
-      if (formData.fallbackOption === "Other") {
-        // URL, port, account name and worker name are required for custom fallback pools
-        if (!formData.fallbackPool.url.trim()) {
-          throw new Error("Fallback stratum URL is required for custom pools");
-        }
-        if (!formData.fallbackPool.port.trim()) {
-          throw new Error("Fallback port is required for custom pools");
-        }
-        fallbackPort = parseInt(formData.fallbackPool.port, 10);
-        if (isNaN(fallbackPort)) {
-          throw new Error("Fallback port must be a valid number");
-        }
-        if (!formData.fallbackPool.accountName.trim()) {
-          throw new Error("Fallback account name is required for custom pools");
-        }
-        if (!formData.fallbackPool.workerName.trim()) {
-          throw new Error("Fallback worker name is required for custom pools");
-        }
-      } else if (formData.fallbackOption && formData.fallbackOption !== "Other") {
-        // For preset fallback pools, the payout address must suit the pool's network
-        const preset = findPreset(formData.fallbackOption);
-        const err = preset ? addressError(preset, formData.fallbackPool.user) : null;
-        if (err) {
-          throw new Error(`Fallback: ${err}`);
-        }
-      }
-
-      // Use either the selected option or the custom URL
-      const primaryURL =
-        formData.stratumOption !== "Other" ? formData.stratumOption : formData.primaryPool.url;
-
-      const fallbackURL =
-        formData.fallbackOption && formData.fallbackOption !== "Other"
-          ? formData.fallbackOption
-          : formData.fallbackPool.url;
-
-      // Prepare stratum user fields
-      const primaryStratumUser = formData.stratumOption === "Other"
-        ? `${formData.primaryPool.accountName}.${formData.primaryPool.workerName}`
-        : formData.primaryPool.user;
-
-      const fallbackStratumUser = formData.fallbackOption === "Other"
-        ? `${formData.fallbackPool.accountName}.${formData.fallbackPool.workerName}`
-        : formData.fallbackPool.user;
-
-      // First save the settings
+      const next = { ...pools, [which]: draftToSaved(draft) };
       await updatePoolInfo(
-        primaryURL,
-        formData.stratumOption === "Other"
-          ? parseInt(formData.primaryPool.port, 10)
-          : findPreset(primaryURL)?.port ?? 3333, // Preset pools carry their own port
-        formData.primaryPool.password,
-        primaryStratumUser, // BTC address for predefined pools, accountName.workerName for custom pools
-        fallbackURL || undefined,
-        formData.fallbackOption === "Other" && fallbackPort
-          ? fallbackPort
-          : findPreset(fallbackURL)?.port ?? null,
-        formData.fallbackPool.password || undefined,
-        fallbackStratumUser || undefined // BTC address for predefined pools, accountName.workerName for custom pools
+        next.primary.url,
+        next.primary.port,
+        next.primary.password || undefined,
+        next.primary.user || undefined,
+        next.fallback.url || undefined,
+        next.fallback.port || null,
+        next.fallback.password || undefined,
+        next.fallback.user || undefined
       );
-      showToast("Pool settings updated successfully", "success");
-
-      // Then restart the system
       await restartSystem();
-      showToast("System is restarting...", "info");
+      onSaved();
     } catch (error) {
-      logger.error("Failed to update settings or restart:", error);
-      showToast(
-        error instanceof Error ? error.message : "Failed to update settings or restart",
-        "error"
-      );
+      logger.error("Failed to save pool:", error);
+      onError(error instanceof Error ? error.message : "Could not save the pool");
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
   };
 
+  const tiles = [
+    ...POOL_PRESETS.map((p) => ({ value: p.url, title: p.label, text: tileText(p.url) })),
+    {
+      value: OTHER_POOL,
+      title: "Other pool",
+      text: "Any Stratum V1 pool by host and port. For steady payouts, use a pool that pays for shares, such as Luxor.",
+    },
+  ];
+
   return (
-    <Container>
-      <PageHeading
-        title='Pool Settings'
-        subtitle='Configure mining pools and stratum connections.'
-        link='https://help.advancedcryptoservices.com/en/articles/11517348-mining-pools'
-      />
-
-      {saved && <MiningOn saved={saved} />}
-
-      <div className='bg-[var(--card-bg)] rounded-lg shadow-md max-w-full md:max-w-3xl'>
-        <form onSubmit={handleSubmitAndRestart}>
-          <div className='flex justify-between items-center mb-4'>
-            <h2 className='text-xl font-medium'>Stratum URLs</h2>
-          </div>
-
-          <div className='mb-8'>
-            <div className='grid grid-cols-1 gap-4 mb-4 border border-slate-700 rounded-md p-4'>
-              <div className='grid grid-cols-1 md:grid-cols-2 gap-4'>
-                <div>
-                  <label
-                    className='block text-sm font-medium mb-1 text-left'
-                    htmlFor='stratumOption'
-                  >
-                    Stratum URL
-                  </label>
-                  <select
-                    id='stratumOption'
-                    name='stratumOption'
-                    value={formData.stratumOption}
-                    onChange={handleStratumOptionChange}
-                    className='w-full p-2 pr-8 border border-slate-700 rounded-md bg-[var(--input-bg)]'
-                    required
-                  >
-                    {POOL_PRESETS.map((preset) => (
-                      <option key={preset.url} value={preset.url}>
-                        {preset.label}
-                      </option>
-                    ))}
-                    <option value={OTHER_POOL}>{OTHER_POOL}</option>
-                  </select>
-                  {formData.stratumOption === "Other" && (
-                    <div className='mt-2'>
-                      <input
-                        type='text'
-                        name='primaryUrl'
-                        value={formData.primaryPool.url}
-                        onChange={handleInputChange("primaryPool", "url")}
-                        className='w-full p-2 border border-slate-700 rounded-md bg-[var(--input-bg)]'
-                        placeholder='btc.global.luxor.tech'
-                        required
-                      />
-                      <p className='text-sm text-gray-400 mt-1'>
-                        Do not include "stratum+tcp://" prefix or port number. Enter only the
-                        hostname.
-                      </p>
-                    </div>
-                  )}
-                </div>
-                <div>
-                  {formData.stratumOption === "Other" ? (
-                    <>
-                      <label
-                        className='block text-sm font-medium mb-1 text-left'
-                        htmlFor='primaryPort'
-                      >
-                        Stratum Port
-                      </label>
-                      <input
-                        type='text'
-                        id='primaryPort'
-                        name='primaryPort'
-                        value={formData.primaryPool.port}
-                        onChange={handleInputChange("primaryPool", "port")}
-                        className='w-full p-2 border border-slate-700 rounded-md bg-[var(--input-bg)]'
-                        placeholder='e.g., 3333'
-                        required
-                      />
-                    </>
-                  ) : (
-                    <>
-                      <label
-                        className='block text-sm font-medium mb-1 text-left'
-                        htmlFor='primaryBtcAddress'
-                      >
-                        BTC Payout Address
-                      </label>
-                      <input
-                        type='text'
-                        id='primaryBtcAddress'
-                        name='primaryBtcAddress'
-                        value={formData.primaryPool.user}
-                        onChange={handleInputChange("primaryPool", "user")}
-                        className='w-full p-2 border border-slate-700 rounded-md bg-[var(--input-bg)]'
-                        placeholder={
-                          findPreset(formData.stratumOption)?.network === "testnet4"
-                            ? "tb1... (testnet address)"
-                            : "Enter your BTC payout address"
-                        }
-                        required
-                      />
-                    </>
-                  )}
-                </div>
-              </div>
-
-              <PoolNote option={formData.stratumOption} user={formData.primaryPool.user} />
-
-              {formData.stratumOption === "Other" && (
-                <div className='grid grid-cols-1 md:grid-cols-2 gap-4'>
-                  <div>
-                    <label
-                      className='block text-sm font-medium mb-1 text-left'
-                      htmlFor='primaryAccountName'
-                    >
-                      Account Name
-                    </label>
-                    <input
-                      type='text'
-                      id='primaryAccountName'
-                      name='primaryAccountName'
-                      value={formData.primaryPool.accountName}
-                      onChange={handleInputChange("primaryPool", "accountName")}
-                      className='w-full p-2 border border-slate-700 rounded-md bg-[var(--input-bg)]'
-                      placeholder='Enter account name'
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label
-                      className='block text-sm font-medium mb-1 text-left'
-                      htmlFor='primaryWorkerName'
-                    >
-                      Worker Name
-                    </label>
-                    <input
-                      type='text'
-                      id='primaryWorkerName'
-                      name='primaryWorkerName'
-                      value={formData.primaryPool.workerName}
-                      onChange={handleInputChange("primaryPool", "workerName")}
-                      className='w-full p-2 border border-slate-700 rounded-md bg-[var(--input-bg)]'
-                      placeholder='Enter worker name'
-                      required
-                    />
-                  </div>
-                </div>
-              )}
-
-              <div>
-                <label
-                  className='block text-sm font-medium mb-1 text-left'
-                  htmlFor='primaryPassword'
+    <div class='flex flex-col gap-3 md:gap-4'>
+      <div class='grid gap-3 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] md:gap-4'>
+        <Card title={`1 · ${which === "primary" ? "Primary" : "Fallback"} pool`}>
+          <div role='radiogroup' aria-label='Pool' class='grid gap-2 sm:grid-cols-2'>
+            {tiles.map((t) => {
+              const selected = draft.option === t.value;
+              return (
+                <button
+                  key={t.value}
+                  type='button'
+                  role='radio'
+                  aria-checked={selected}
+                  onClick={() => set({ option: t.value, host: "", port: "" })}
+                  class={`flex min-h-16 flex-col items-start gap-1 rounded-lg border p-3 text-left ${selected ? "border-acs-accent bg-acs-accent-tint" : "border-acs-hairline hover:bg-acs-surface-hover"} ${FOCUS}`}
                 >
-                  Password
-                </label>
-                <input
-                  type='text'
-                  id='primaryPassword'
-                  name='primaryPassword'
-                  value={formData.primaryPool.password}
-                  onChange={handleInputChange("primaryPool", "password")}
-                  className='w-full p-2 border border-slate-700 rounded-md bg-[var(--input-bg)]'
-                  placeholder='Enter password (optional)'
-                />
-              </div>
-            </div>
+                  <span class='flex items-center gap-2 text-[13px] font-semibold'>
+                    <span
+                      class={`flex size-4 items-center justify-center rounded-full border ${selected ? "border-acs-accent" : "border-acs-ink-muted"}`}
+                      aria-hidden='true'
+                    >
+                      {selected && <span class='size-2 rounded-full bg-acs-accent' />}
+                    </span>
+                    {t.title}
+                  </span>
+                  <span class='text-[12px] leading-snug text-acs-ink-muted'>{t.text}</span>
+                </button>
+              );
+            })}
           </div>
+        </Card>
 
-          {/* Fallback Stratum URL Section */}
-          <div className='mb-8'>
-            <h2 className='text-xl font-medium mb-4'>Fallback Stratum URL</h2>
-            <div className='grid grid-cols-1 gap-4 mb-4 border border-slate-700 rounded-md p-4'>
-              <div className='grid grid-cols-1 md:grid-cols-2 gap-4'>
-                <div>
-                  <label
-                    className='block text-sm font-medium mb-1 text-left'
-                    htmlFor='fallbackOption'
-                  >
-                    Fallback URL
-                  </label>
-                  <select
-                    id='fallbackOption'
-                    name='fallbackOption'
-                    value={formData.fallbackOption}
-                    onChange={handleFallbackOptionChange}
-                    className='w-full p-2 pr-8 border border-slate-700 rounded-md bg-[var(--input-bg)]'
-                  >
-                    <option value=''>Select a fallback pool</option>
-                    {POOL_PRESETS.map((preset) => (
-                      <option key={preset.url} value={preset.url}>
-                        {preset.label}
-                      </option>
-                    ))}
-                    <option value={OTHER_POOL}>{OTHER_POOL}</option>
-                  </select>
-                  {formData.fallbackOption === "Other" && (
-                    <div className='mt-2'>
-                      <input
-                        type='text'
-                        name='fallbackUrl'
-                        value={formData.fallbackPool.url}
-                        onChange={handleInputChange("fallbackPool", "url")}
-                        className='w-full p-2 border border-slate-700 rounded-md bg-[var(--input-bg)]'
-                        placeholder='btc.global.luxor.tech'
-                        required
-                      />
-                      <p className='text-sm text-gray-400 mt-1'>
-                        Do not include "stratum+tcp://" prefix or port number. Enter only the
-                        hostname.
-                      </p>
-                    </div>
-                  )}
-                </div>
-                <div>
-                  {formData.fallbackOption &&
-                    (formData.fallbackOption === "Other" ? (
-                      <>
-                        <label
-                          className='block text-sm font-medium mb-1 text-left'
-                          htmlFor='fallbackPort'
-                        >
-                          Fallback Port
-                        </label>
-                        <input
-                          type='text'
-                          id='fallbackPort'
-                          name='fallbackPort'
-                          value={formData.fallbackPool.port}
-                          onChange={handleInputChange("fallbackPool", "port")}
-                          className='w-full p-2 border border-slate-700 rounded-md bg-[var(--input-bg)]'
-                          placeholder='e.g., 3333'
-                          required
-                        />
-                      </>
-                    ) : (
-                      <>
-                        <label
-                          className='block text-sm font-medium mb-1 text-left'
-                          htmlFor='fallbackBtcAddress'
-                        >
-                          Fallback BTC Payout Address
-                        </label>
-                        <input
-                          type='text'
-                          id='fallbackBtcAddress'
-                          name='fallbackBtcAddress'
-                          value={formData.fallbackPool.user}
-                          onChange={handleInputChange("fallbackPool", "user")}
-                          className='w-full p-2 border border-slate-700 rounded-md bg-[var(--input-bg)]'
-                          placeholder='Enter your BTC payout address'
-                          required={!!formData.fallbackOption}
-                        />
-                      </>
-                    ))}
-                </div>
+        <Card title={preset ? "2 · Your Bitcoin address" : "2 · Pool and account"}>
+          <div class='flex flex-col gap-3'>
+            {!preset && (
+              <div class='grid grid-cols-[minmax(0,1fr)_6rem] gap-2'>
+                <Field label='Host' id='pool-host'>
+                  <input id='pool-host' class={INPUT} value={draft.host} placeholder='btc.global.luxor.tech' onInput={(e) => set({ host: (e.target as HTMLInputElement).value })} />
+                </Field>
+                <Field label='Port' id='pool-port'>
+                  <input id='pool-port' class={INPUT} inputMode='numeric' value={draft.port} placeholder='3333' onInput={(e) => set({ port: (e.target as HTMLInputElement).value })} />
+                </Field>
               </div>
-
-              {formData.fallbackOption === "Other" && (
-                <div className='grid grid-cols-1 md:grid-cols-2 gap-4'>
-                  <div>
-                    <label
-                      className='block text-sm font-medium mb-1 text-left'
-                      htmlFor='fallbackAccountName'
-                    >
-                      Account Name
-                    </label>
-                    <input
-                      type='text'
-                      id='fallbackAccountName'
-                      name='fallbackAccountName'
-                      value={formData.fallbackPool.accountName}
-                      onChange={handleInputChange("fallbackPool", "accountName")}
-                      className='w-full p-2 border border-slate-700 rounded-md bg-[var(--input-bg)]'
-                      placeholder='Enter account name'
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label
-                      className='block text-sm font-medium mb-1 text-left'
-                      htmlFor='fallbackWorkerName'
-                    >
-                      Worker Name
-                    </label>
-                    <input
-                      type='text'
-                      id='fallbackWorkerName'
-                      name='fallbackWorkerName'
-                      value={formData.fallbackPool.workerName}
-                      onChange={handleInputChange("fallbackPool", "workerName")}
-                      className='w-full p-2 border border-slate-700 rounded-md bg-[var(--input-bg)]'
-                      placeholder='Enter worker name'
-                      required
-                    />
-                  </div>
-                </div>
+            )}
+            <Field label={preset ? "Address" : "Account"} id='pool-address'>
+              <input
+                id='pool-address'
+                class={INPUT}
+                value={draft.address}
+                placeholder={preset ? (preset.network === "testnet4" ? "tb1..." : "bc1...") : "account name"}
+                autoComplete='off'
+                onInput={(e) => set({ address: (e.target as HTMLInputElement).value })}
+              />
+              {preset && (
+                <p class='mt-1 flex items-start gap-1.5 text-[12px] text-acs-ink-muted'>
+                  <Dot tone={addressProblem ? "danger" : draft.address.trim() ? "success" : "muted"} class='mt-1.5 size-1.5' />
+                  {addressProblem ?? (draft.address.trim() ? `Valid ${preset.network} address. Rewards go here.` : preset.note ?? "Rewards go to this address.")}
+                </p>
               )}
-
-              <div>
-                <label
-                  className='block text-sm font-medium mb-1 text-left'
-                  htmlFor='fallbackPassword'
-                >
-                  Fallback Password
-                </label>
-                <input
-                  type='text'
-                  id='fallbackPassword'
-                  name='fallbackPassword'
-                  value={formData.fallbackPool.password}
-                  onChange={handleInputChange("fallbackPool", "password")}
-                  className='w-full p-2 border border-slate-700 rounded-md bg-[var(--input-bg)]'
-                  placeholder='Enter password (optional)'
-                />
-              </div>
-            </div>
+            </Field>
+            <Field label='Worker name' id='pool-worker'>
+              <input id='pool-worker' class={INPUT} value={draft.worker} placeholder='touch-office' onInput={(e) => set({ worker: (e.target as HTMLInputElement).value })} />
+              <p class='mt-1 text-[12px] text-acs-ink-muted'>
+                {preset ? "Optional. Shows this miner on the pool dashboard." : "Required by most pools."}
+              </p>
+            </Field>
+            {!preset && (
+              <Field label='Password' id='pool-password'>
+                <input id='pool-password' type='password' class={INPUT} value={draft.password} placeholder='optional' autoComplete='off' onInput={(e) => set({ password: (e.target as HTMLInputElement).value })} />
+              </Field>
+            )}
           </div>
-
-          <p className='text-sm text-acs-ink-muted mb-4'>
-            Want steady payouts instead of solo mining? Choose Other and enter a pool that pays
-            shares, such as Luxor (btc.global.luxor.tech).
-          </p>
-
-          <Button type='submit' disabled={loading} className='bg-blue-600 hover:bg-blue-700'>
-            {loading ? "Processing..." : "Save & Restart Device"}
-          </Button>
-        </form>
+        </Card>
       </div>
-    </Container>
-  );
-}
-
-/** Note, network warning and dashboard link for the selected preset pool. */
-function PoolNote({ option, user }: { option: string; user: string }) {
-  const preset = findPreset(option);
-  if (!preset || (!preset.note && !preset.dashboardUrl)) return null;
-  const link = dashboardLink(preset, user);
-  const err = user.trim() ? addressError(preset, user) : null;
-  return (
-    <div className='text-sm text-acs-ink-muted text-left'>
-      {preset.note && <p>{preset.note}</p>}
-      {err && <p className='text-acs-danger mt-1'>{err}</p>}
-      {link && (
-        <p className='mt-1'>
-          <a href={link} target='_blank' rel='noopener noreferrer' className='text-acs-accent underline'>
-            Open your pool dashboard
-          </a>
-        </p>
-      )}
+      <SaveBar
+        text='Saving restarts the miner. It is back in about 30 seconds.'
+        onDiscard={onCancel}
+        onSave={save}
+        saving={saving}
+        saveLabel='Save and restart'
+      />
     </div>
   );
 }
 
-/** The saved pool and address, with a link to this address on the pool's own site. */
-function MiningOn({ saved }: { saved: { url: string; port?: number; user: string } }) {
-  if (!saved.url) return null;
-  const preset = findPreset(saved.url);
-  const link = savedPoolLink(saved.url, saved.user);
-  const address = saved.user.split(".")[0];
+function tileText(url: string): string {
+  const p = findPreset(url);
+  if (p && p === POOL_PRESETS[0]) return "Solo. If this miner finds a block, the Bitcoin network pays your address directly.";
+  if (url === "public-pool.io") return "Solo, run by the open-source community.";
+  if (url === "solo.ckpool.org") return "Solo, one of the longest-running solo pools.";
+  return "";
+}
+
+function Field({ label, id, children }: { label: string; id: string; children: preact.ComponentChildren }) {
   return (
-    <div className='bg-[var(--card-bg)] border border-slate-700 rounded-lg p-4 mb-4 max-w-full md:max-w-3xl text-left'>
-      <p className='text-sm text-acs-ink-muted'>Mining on</p>
-      <p className='text-lg font-medium'>
-        {preset ? preset.label : saved.url}
-        {!preset && saved.port ? `:${saved.port}` : ""}
-      </p>
-      {address && <p className='text-sm text-acs-ink-muted font-mono break-all mt-1'>{address}</p>}
-      {link && (
-        <a
-          href={link.url}
-          target='_blank'
-          rel='noopener noreferrer'
-          className='inline-flex items-center gap-1 mt-3 text-acs-accent underline'
-        >
-          See your miner on {link.name}
-          <ExternalLink size={16} aria-hidden='true' />
-        </a>
-      )}
+    <div class='flex min-w-0 flex-col gap-1'>
+      <label htmlFor={id} class={LABEL}>
+        {label}
+      </label>
+      {children}
     </div>
   );
+}
+
+function draftToSaved(draft: PoolDraft): SavedPool {
+  const preset = findPreset(draft.option);
+  const address = draft.address.trim();
+  const worker = draft.worker.trim();
+  const user = worker ? `${address}.${worker}` : address;
+  if (preset) return { url: preset.url, port: preset.port, user, password: "" };
+  return { url: draft.host.trim(), port: parseInt(draft.port, 10) || 0, user, password: draft.password };
 }

@@ -16,6 +16,9 @@ void diagnostics_init(void);
 /** Start the 5 s check (fan stall, wall clock) and the 10 minute save. */
 void diagnostics_start(GlobalState * global_state);
 
+/** Boot number of this session (1 for the first boot), 0 before diagnostics_init. */
+uint32_t diagnostics_boot_number(void);
+
 /** Add the diagnostics fields to `root`. */
 void diagnostics_add_json(cJSON * root);
 
