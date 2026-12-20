@@ -1137,6 +1137,16 @@ esp_err_t POST_WWW_update(httpd_req_t * req)
         return ESP_OK;
     }
 
+    // www.bin is a SPIFFS image built at the full partition size, and the write
+    // offsets below assume that. Any other size is the wrong file (for example
+    // miner or display firmware), so refuse it before the erase wipes the web UI.
+    if (remaining != (int) www_partition->size) {
+        ESP_LOGE(TAG, "WWW update wrong file size: %d bytes, partition size: %lu bytes", remaining, www_partition->size);
+        dataBase_log_event("system", "error", "WWW update rejected: File is not the web app image", NULL);
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "This file is not the web app (www.bin)");
+        return ESP_OK;
+    }
+
     // Don't attempt to write more than what can be stored in the partition
     if (remaining > www_partition->size) {
         ESP_LOGE(TAG, "WWW update file too large: %d bytes, partition size: %lu bytes", remaining, www_partition->size);
@@ -1251,8 +1261,30 @@ esp_err_t POST_OTA_update(httpd_req_t * req)
         remaining -= recv_len;
     }
 
-    // Validate and switch to new OTA image and reboot
-    if (esp_ota_end(ota_handle) != ESP_OK || esp_ota_set_boot_partition(ota_partition) != ESP_OK) {
+    // Validate the image (esp_ota_end checks the format, chip and hash)
+    if (esp_ota_end(ota_handle) != ESP_OK) {
+        ESP_LOGE(TAG, "OTA firmware update validation error");
+        dataBase_log_event("system", "error", "OTA firmware update failed: Not a valid firmware image", NULL);
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Not a valid miner firmware file");
+        return ESP_OK;
+    }
+
+    // The display (LCD) firmware is also a valid ESP32-S3 image. Only boot an
+    // image built from this project, so a display file cannot replace the miner.
+    esp_app_desc_t new_desc;
+    const esp_app_desc_t * running_desc = esp_app_get_description();
+    if (esp_ota_get_partition_description(ota_partition, &new_desc) != ESP_OK ||
+        strncmp(new_desc.project_name, running_desc->project_name, sizeof(new_desc.project_name)) != 0) {
+        ESP_LOGE(TAG, "OTA firmware update rejected: project '%.32s', expected '%.32s'", new_desc.project_name,
+                 running_desc->project_name);
+        dataBase_log_event("system", "error", "OTA firmware update rejected: File is not miner firmware", NULL);
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                            "This file is not miner firmware. Display firmware installs on the display's own update page.");
+        return ESP_OK;
+    }
+
+    // Switch to the new OTA image and reboot
+    if (esp_ota_set_boot_partition(ota_partition) != ESP_OK) {
         ESP_LOGE(TAG, "OTA firmware update validation/activation error");
         dataBase_log_event("system", "error", "OTA firmware update failed: Validation or activation error", NULL);
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Validation / Activation Error");

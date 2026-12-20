@@ -17,12 +17,15 @@ import {
 import { logger } from "../../utils/logger";
 import { BUTTON, CARD, Card, Dot, KICKER, LINK, PageHeader, PRIMARY, Rows, Status } from "../../components/ui";
 import {
+  checkImage,
   ENDPOINT,
   FILE_NAME,
   fileError,
+  HEADER_BYTES,
   releaseBullets,
   stepsFor,
   uploadWithProgress,
+  type ImageCheck,
   type Phase,
   type Target,
 } from "./update";
@@ -243,7 +246,19 @@ function FilePick({
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
-  const error = file ? fileError(target, file) : null;
+  const [check, setCheck] = useState<ImageCheck | null>(null);
+  const choose = (next: File | null) => {
+    setFile(next);
+    setCheck(null);
+    if (!next) return;
+    next
+      .slice(0, HEADER_BYTES)
+      .arrayBuffer()
+      .then((buf) => setCheck(checkImage(target, new Uint8Array(buf), next.size)))
+      .catch(() => setCheck({ error: "This file could not be read. Choose it again." }));
+  };
+  const error = file ? (fileError(target, file) ?? check?.error ?? null) : null;
+  const ready = file !== null && check !== null && error === null;
   return (
     <div class='flex min-w-0 flex-col gap-2 rounded-lg border border-dashed border-acs-hairline p-3'>
       <p class='flex items-center gap-2 text-[13px] font-semibold'>
@@ -251,6 +266,11 @@ function FilePick({
         {title}
       </p>
       <p class='truncate font-mono text-[12px] text-acs-ink-muted'>{file ? file.name : FILE_NAME[target]}</p>
+      {ready && check?.version && (
+        <p class='text-[12px] text-acs-ink-soft'>
+          Miner firmware <span class='font-mono'>{check.version}</span>
+        </p>
+      )}
       {error && (
         <p class='flex items-start gap-1.5 text-[12px] text-acs-ink-soft'>
           <Dot tone='danger' class='mt-1 size-1.5' />
@@ -263,13 +283,13 @@ function FilePick({
         accept='.bin'
         class='sr-only'
         aria-label={`Choose the ${title.toLowerCase()} file`}
-        onChange={(e) => setFile((e.target as HTMLInputElement).files?.[0] ?? null)}
+        onChange={(e) => choose((e.target as HTMLInputElement).files?.[0] ?? null)}
       />
       <div class='flex flex-wrap gap-2'>
         <button type='button' class={BUTTON} onClick={() => input.current?.click()} disabled={disabled}>
           {file ? "Change file" : "Choose file"}
         </button>
-        {file && !error && (
+        {ready && (
           <button type='button' class={PRIMARY} onClick={() => onInstall(target, file)} disabled={disabled}>
             Install
           </button>

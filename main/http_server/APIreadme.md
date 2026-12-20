@@ -528,6 +528,8 @@ Upload new firmware for over-the-air update.
 - Not allowed in AP mode
 - Device will reboot after successful update
 - Validates firmware before applying
+- Boots only an image whose project name matches the running firmware (`esp-miner`). Display (LCD) firmware, `ESP32_Bitaxe_Display`, is a valid ESP32-S3 image too; it gets HTTP 400 "This file is not miner firmware..." and the miner keeps its current firmware.
+- An invalid image gets HTTP 400 "Not a valid miner firmware file".
 
 #### POST `/api/system/OTAWWW`
 Upload new web UI files to update the web interface.
@@ -542,6 +544,7 @@ Upload new web UI files to update the web interface.
 **Notes:**
 - Not allowed in AP mode
 - Updates the www partition with new web interface files
+- The body must be exactly the www partition size (2 MB, as `www.bin` is built). Any other size gets HTTP 400 "This file is not the web app (www.bin)" before the partition is erased.
 
 ### WebSocket
 
