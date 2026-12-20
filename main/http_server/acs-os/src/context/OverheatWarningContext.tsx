@@ -1,6 +1,7 @@
 import { createContext, h } from "preact";
 import { useContext, useEffect, useRef } from "preact/hooks";
 import { useToast } from "./ToastContext";
+import { SUPPORT_URL } from "../components/navigation";
 import { SystemInfo } from "../utils/types/systemInfo";
 
 interface OverheatWarningContextType {
@@ -28,7 +29,7 @@ export function OverheatWarningProvider({ children }: { children: preact.Compone
           <div>
             ⚠️ OVERHEAT PROTECTION TRIGGERED! Frequency and voltage have been reset to default values.{" "}
             <a
-              href="https://help.advancedcryptoservices.com/en/articles/11510751-overheat-protection"
+              href={SUPPORT_URL}
               target="_blank"
               rel="noopener noreferrer"
               className="text-blue-600 hover:text-blue-800 underline"
