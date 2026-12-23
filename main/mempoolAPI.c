@@ -741,7 +741,6 @@ esp_err_t mempool_api_price(void) {
     {
         lastUpdate = currentTime;
         // Set up the HTTP client configuration using esp cert bndles
-        //Using Coingecko API key for testing
         // TODO: move this to own server for production to limit the number of requests
         esp_http_client_config_t config = {
             .url = "https://mempool.space/api/v1/prices",
@@ -757,22 +756,6 @@ esp_err_t mempool_api_price(void) {
             ESP_LOGE("HTTP API", "Failed to initialize HTTP client");
             return ESP_FAIL;
         }
-
-        /* // Set headers with error checking Not needed for this API
-        esp_err_t err;
-        if ((err = esp_http_client_set_header(client, "accept", "application/json")) != ESP_OK) 
-        {
-            ESP_LOGE("HTTP API", "Failed to set accept header: %s", esp_err_to_name(err));
-            esp_http_client_cleanup(client);
-            return err;
-        }
-
-        if ((err = esp_http_client_set_header(client, "x-cg-demo-api-key", "CG-iUyVPGbu2nECCwVo8yXXUf57")) != ESP_OK) 
-        {
-            ESP_LOGE("HTTP API", "Failed to set API key header: %s", esp_err_to_name(err));
-            esp_http_client_cleanup(client);
-            return err;
-        }*/
 
         // Perform request 
         esp_err_t err;
@@ -804,7 +787,6 @@ esp_err_t mempool_api_block_tip_height(void) {
     {
         lastUpdate = currentTime;
         // Set up the HTTP client configuration using esp cert bndles
-        //Using Coingecko API key for testing
         // TODO: move this to own server for production to limit the number of requests
         esp_http_client_config_t config = {
             .url = "https://mempool.space/api/blocks/tip/height",
@@ -820,22 +802,6 @@ esp_err_t mempool_api_block_tip_height(void) {
             ESP_LOGE("HTTP API", "Failed to initialize HTTP client");
             return ESP_FAIL;
         }
-
-        /* // Set headers with error checking Not needed for this API
-        esp_err_t err;
-        if ((err = esp_http_client_set_header(client, "accept", "application/json")) != ESP_OK) 
-        {
-            ESP_LOGE("HTTP API", "Failed to set accept header: %s", esp_err_to_name(err));
-            esp_http_client_cleanup(client);
-            return err;
-        }
-
-        if ((err = esp_http_client_set_header(client, "x-cg-demo-api-key", "CG-iUyVPGbu2nECCwVo8yXXUf57")) != ESP_OK) 
-        {
-            ESP_LOGE("HTTP API", "Failed to set API key header: %s", esp_err_to_name(err));
-            esp_http_client_cleanup(client);
-            return err;
-        }*/
 
         // Perform request 
         esp_err_t err;
@@ -867,7 +833,6 @@ esp_err_t mempool_api_network_hashrate(void)
     {
         lastUpdate = currentTime;
         // Set up the HTTP client configuration using esp cert bndles
-        //Using Coingecko API key for testing
         // TODO: move this to own server for production to limit the number of requests
         esp_http_client_config_t config = {
             .url = "https://mempool.space/api/v1/mining/hashrate/3d",
@@ -883,22 +848,6 @@ esp_err_t mempool_api_network_hashrate(void)
             ESP_LOGE("HTTP API", "Failed to initialize HTTP client");
             return ESP_FAIL;
         }
-
-        /* // Set headers with error checking Not needed for this API
-        esp_err_t err;
-        if ((err = esp_http_client_set_header(client, "accept", "application/json")) != ESP_OK) 
-        {
-            ESP_LOGE("HTTP API", "Failed to set accept header: %s", esp_err_to_name(err));
-            esp_http_client_cleanup(client);
-            return err;
-        }
-
-        if ((err = esp_http_client_set_header(client, "x-cg-demo-api-key", "CG-iUyVPGbu2nECCwVo8yXXUf57")) != ESP_OK) 
-        {
-            ESP_LOGE("HTTP API", "Failed to set API key header: %s", esp_err_to_name(err));
-            esp_http_client_cleanup(client);
-            return err;
-        }*/
 
         // Perform request 
         esp_err_t err;
@@ -929,7 +878,6 @@ esp_err_t mempool_api_network_difficulty_adjustement(void) {
     {
         lastUpdate = currentTime;
         // Set up the HTTP client configuration using esp cert bndles
-        //Using Coingecko API key for testing
         // TODO: move this to own server for production to limit the number of requests
         esp_http_client_config_t config = {
             .url = "https://mempool.space/api/v1/difficulty-adjustment",
@@ -945,22 +893,6 @@ esp_err_t mempool_api_network_difficulty_adjustement(void) {
             ESP_LOGE("HTTP API", "Failed to initialize HTTP client");
             return ESP_FAIL;
         }
-
-        /* // Set headers with error checking Not needed for this API
-        esp_err_t err;
-        if ((err = esp_http_client_set_header(client, "accept", "application/json")) != ESP_OK) 
-        {
-            ESP_LOGE("HTTP API", "Failed to set accept header: %s", esp_err_to_name(err));
-            esp_http_client_cleanup(client);
-            return err;
-        }
-
-        if ((err = esp_http_client_set_header(client, "x-cg-demo-api-key", "CG-iUyVPGbu2nECCwVo8yXXUf57")) != ESP_OK) 
-        {
-            ESP_LOGE("HTTP API", "Failed to set API key header: %s", esp_err_to_name(err));
-            esp_http_client_cleanup(client);
-            return err;
-        }*/
 
         // Perform request 
         esp_err_t err;
@@ -992,7 +924,6 @@ esp_err_t mempool_api_network_recommended_fee(void) {
     {
         lastUpdate = currentTime;
         // Set up the HTTP client configuration using esp cert bndles
-        //Using Coingecko API key for testing
         // TODO: move this to own server for production to limit the number of requests
         esp_http_client_config_t config = {
             .url = "https://mempool.space/api/v1/fees/recommended",
@@ -1008,22 +939,6 @@ esp_err_t mempool_api_network_recommended_fee(void) {
             ESP_LOGE("HTTP API", "Failed to initialize HTTP client");
             return ESP_FAIL;
         }
-
-        /* // Set headers with error checking Not needed for this API
-        esp_err_t err;
-        if ((err = esp_http_client_set_header(client, "accept", "application/json")) != ESP_OK) 
-        {
-            ESP_LOGE("HTTP API", "Failed to set accept header: %s", esp_err_to_name(err));
-            esp_http_client_cleanup(client);
-            return err;
-        }
-
-        if ((err = esp_http_client_set_header(client, "x-cg-demo-api-key", "CG-iUyVPGbu2nECCwVo8yXXUf57")) != ESP_OK) 
-        {
-            ESP_LOGE("HTTP API", "Failed to set API key header: %s", esp_err_to_name(err));
-            esp_http_client_cleanup(client);
-            return err;
-        }*/
 
         // Perform request 
         esp_err_t err;
