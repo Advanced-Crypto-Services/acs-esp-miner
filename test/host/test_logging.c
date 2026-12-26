@@ -22,7 +22,10 @@ static char s_last_category[64];
 static char s_last_level[64];
 static char s_last_message[256];
 static char s_last_json_data[256];
-static int s_message_count = 0;
+static struct {
+    int serial;
+    int database;
+} s_messages;
 static int s_event_count = 0;
 
 static void mock_reset(void)
@@ -31,17 +34,27 @@ static void mock_reset(void)
     s_last_level[0] = '\0';
     s_last_message[0] = '\0';
     s_last_json_data[0] = '\0';
-    s_message_count = 0;
+    s_messages.serial = 0;
+    s_messages.database = 0;
     s_event_count = 0;
 }
 
-static void mock_write_message(const char* category, const char* level,
+static void mock_serial_message(const char* category, const char* level,
                                 const char* message)
 {
     if (category) strncpy(s_last_category, category, sizeof(s_last_category) - 1);
     if (level) strncpy(s_last_level, level, sizeof(s_last_level) - 1);
     if (message) strncpy(s_last_message, message, sizeof(s_last_message) - 1);
-    s_message_count++;
+    s_messages.serial++;
+}
+
+static void mock_database_message(const char* category, const char* level,
+                                  const char* message)
+{
+    (void)category;
+    (void)level;
+    (void)message;
+    s_messages.database++;
 }
 
 static void mock_write_event(const char* category, const char* level,
@@ -55,22 +68,25 @@ static void mock_write_event(const char* category, const char* level,
     s_event_count++;
 }
 
-static const log_backend_ops_t s_mock_backend = {
-    .write_message = mock_write_message,
-    .write_event = mock_write_event
-};
-
 /* ============================================
  * Test Fixtures
  * ============================================ */
 
 static void setup_mock_backends(void)
 {
+    static const log_backend_ops_t serial_backend = {
+        .write_message = mock_serial_message,
+        .write_event = mock_write_event
+    };
+    static const log_backend_ops_t database_backend = {
+        .write_message = mock_database_message,
+        .write_event = mock_write_event
+    };
+
     mock_reset();
-    log_init();
-    /* Use mock for both serial and database during tests */
-    log_set_backend(LOG_DEST_SERIAL, &s_mock_backend);
-    log_set_backend(LOG_DEST_DATABASE, &s_mock_backend);
+    TEST_ASSERT_EQUAL_INT(0, log_init());
+    log_set_backend(LOG_DEST_SERIAL, &serial_backend);
+    log_set_backend(LOG_DEST_DATABASE, &database_backend);
 }
 
 /* ============================================
@@ -161,13 +177,16 @@ static void test_log_init_sets_defaults(void)
     TEST_ASSERT_TRUE(config.destinations & LOG_DEST_DATABASE);
 }
 
+/* log_init() is idempotent. Restore each setting before assertions can abort a test. */
 static void test_log_set_level_serial(void)
 {
     log_init();
 
+    const log_category_config_t original = log_get_config(LOG_CAT_POWER);
     log_set_level(LOG_CAT_POWER, LOG_DEST_SERIAL, LOG_LEVEL_DEBUG);
-
     log_category_config_t config = log_get_config(LOG_CAT_POWER);
+    log_set_level(LOG_CAT_POWER, LOG_DEST_SERIAL, original.serial_level);
+
     TEST_ASSERT_EQUAL(LOG_LEVEL_DEBUG, config.serial_level);
     TEST_ASSERT_EQUAL(LOG_LEVEL_ERROR, config.database_level); /* Unchanged */
 }
@@ -176,9 +195,11 @@ static void test_log_set_level_database(void)
 {
     log_init();
 
+    const log_category_config_t original = log_get_config(LOG_CAT_MINING);
     log_set_level(LOG_CAT_MINING, LOG_DEST_DATABASE, LOG_LEVEL_INFO);
-
     log_category_config_t config = log_get_config(LOG_CAT_MINING);
+    log_set_level(LOG_CAT_MINING, LOG_DEST_DATABASE, original.database_level);
+
     TEST_ASSERT_EQUAL(LOG_LEVEL_WARN, config.serial_level); /* Unchanged */
     TEST_ASSERT_EQUAL(LOG_LEVEL_INFO, config.database_level);
 }
@@ -187,9 +208,11 @@ static void test_log_set_destinations(void)
 {
     log_init();
 
+    const log_category_config_t original = log_get_config(LOG_CAT_API);
     log_set_destinations(LOG_CAT_API, LOG_DEST_SERIAL);
-
     log_category_config_t config = log_get_config(LOG_CAT_API);
+    log_set_destinations(LOG_CAT_API, original.destinations);
+
     TEST_ASSERT_TRUE(config.destinations & LOG_DEST_SERIAL);
     TEST_ASSERT_FALSE(config.destinations & LOG_DEST_DATABASE);
 }
@@ -215,7 +238,8 @@ static void test_log_message_routes_to_serial_when_level_meets_threshold(void)
     /* Default serial level is WARN, so ERROR should be logged */
     log_message(LOG_CAT_POWER, LOG_LEVEL_ERROR, "Test error message");
 
-    TEST_ASSERT_EQUAL(1, s_message_count);
+    TEST_ASSERT_EQUAL(1, s_messages.serial);
+    TEST_ASSERT_EQUAL(1, s_messages.database);
     TEST_ASSERT_EQUAL_STRING("power", s_last_category);
     TEST_ASSERT_EQUAL_STRING("error", s_last_level);
     TEST_ASSERT_EQUAL_STRING("Test error message", s_last_message);
@@ -228,7 +252,8 @@ static void test_log_message_filtered_when_level_below_threshold(void)
     /* Default serial level is WARN, so DEBUG should be filtered */
     log_message(LOG_CAT_POWER, LOG_LEVEL_DEBUG, "Test debug message");
 
-    TEST_ASSERT_EQUAL(0, s_message_count);
+    TEST_ASSERT_EQUAL(0, s_messages.serial);
+    TEST_ASSERT_EQUAL(0, s_messages.database);
 }
 
 static void test_log_message_with_formatting(void)
@@ -237,7 +262,8 @@ static void test_log_message_with_formatting(void)
 
     log_message(LOG_CAT_MINING, LOG_LEVEL_ERROR, "Value: %d, String: %s", 42, "test");
 
-    TEST_ASSERT_EQUAL(1, s_message_count);
+    TEST_ASSERT_EQUAL(1, s_messages.serial);
+    TEST_ASSERT_EQUAL(1, s_messages.database);
     TEST_ASSERT_EQUAL_STRING("Value: 42, String: test", s_last_message);
 }
 
@@ -246,12 +272,14 @@ static void test_log_macros_work_correctly(void)
     setup_mock_backends();
 
     LOG_ERROR(LOG_CAT_SYSTEM, "Error message");
-    TEST_ASSERT_EQUAL(1, s_message_count);
+    TEST_ASSERT_EQUAL(1, s_messages.serial);
+    TEST_ASSERT_EQUAL(1, s_messages.database);
     TEST_ASSERT_EQUAL_STRING("error", s_last_level);
 
     mock_reset();
     LOG_WARN(LOG_CAT_SYSTEM, "Warning message");
-    TEST_ASSERT_EQUAL(1, s_message_count);
+    TEST_ASSERT_EQUAL(1, s_messages.serial);
+    TEST_ASSERT_EQUAL(0, s_messages.database);
     TEST_ASSERT_EQUAL_STRING("warn", s_last_level);
 }
 
@@ -259,16 +287,13 @@ static void test_log_message_not_sent_when_destination_disabled(void)
 {
     setup_mock_backends();
 
-    /* Disable serial for this category */
+    const log_category_config_t original = log_get_config(LOG_CAT_NETWORK);
     log_set_destinations(LOG_CAT_NETWORK, LOG_DEST_DATABASE);
-
-    /* Even ERROR should not go to serial */
     log_message(LOG_CAT_NETWORK, LOG_LEVEL_ERROR, "Test message");
+    log_set_destinations(LOG_CAT_NETWORK, original.destinations);
 
-    /* Message count will still be 1 from database backend (using same mock) */
-    TEST_ASSERT_EQUAL(1, s_message_count);
-    /* Restore default for other tests */
-    log_set_destinations(LOG_CAT_NETWORK, LOG_DEST_SERIAL | LOG_DEST_DATABASE);
+    TEST_ASSERT_EQUAL(0, s_messages.serial);
+    TEST_ASSERT_EQUAL(1, s_messages.database);
 }
 
 /* ============================================
@@ -394,7 +419,8 @@ static void test_log_message_invalid_category_ignored(void)
 
     log_message((log_category_t)99, LOG_LEVEL_ERROR, "Invalid category");
 
-    TEST_ASSERT_EQUAL(0, s_message_count);
+    TEST_ASSERT_EQUAL(0, s_messages.serial);
+    TEST_ASSERT_EQUAL(0, s_messages.database);
 }
 
 static void test_log_message_level_none_ignored(void)
@@ -403,7 +429,8 @@ static void test_log_message_level_none_ignored(void)
 
     log_message(LOG_CAT_POWER, LOG_LEVEL_NONE, "Level none");
 
-    TEST_ASSERT_EQUAL(0, s_message_count);
+    TEST_ASSERT_EQUAL(0, s_messages.serial);
+    TEST_ASSERT_EQUAL(0, s_messages.database);
 }
 
 static void test_log_event_invalid_category_ignored(void)
