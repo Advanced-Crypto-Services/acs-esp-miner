@@ -40,9 +40,12 @@ describe("pool presets", () => {
     expect(p.dashboardUrl).toBe("https://pool-testnet.advancedcryptoservices.com/{address}");
   });
 
-  it("points production at the production pool names", () => {
+  it("points production at the mainnet pool only", () => {
     const p = acsPoolFor("production");
     expect(p.url).toBe("stratum.advancedcryptoservices.com");
+    expect(p.network).toBe("mainnet");
+    expect(p.label).not.toMatch(/test/i);
+    expect(p.note).not.toMatch(/test/i);
     expect(p.dashboardUrl).toBe("https://pool.advancedcryptoservices.com/{address}");
   });
 
@@ -85,6 +88,12 @@ describe("address checks", () => {
     expect(addressError(publicPool, `${BC1}.bitaxe`)).toBeNull();
     expect(addressError(publicPool, TB1)).toMatch(/test-network address/);
     expect(addressError(publicPool, "satoshi@strike.me")).toMatch(/Strike Lightning address/);
+  });
+
+  it("asks for a mainnet address on the production ACS pool", () => {
+    const p = acsPoolFor("production");
+    expect(addressError(p, `${BC1}.desk`)).toBeNull();
+    expect(addressError(p, TB1)).toMatch(/test-network address/);
   });
 
   it("links the dashboard only for a valid address", () => {

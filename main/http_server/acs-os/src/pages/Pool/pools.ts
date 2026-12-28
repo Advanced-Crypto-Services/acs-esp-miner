@@ -6,13 +6,11 @@
  *
  * ACS runs two pool environments (acs-solo-pool docs/ENVIRONMENTS.md):
  * - staging: stratum-testnet.advancedcryptoservices.com, always testnet4.
- * - production: stratum.advancedcryptoservices.com, mainnet after launch.
+ * - production: stratum.advancedcryptoservices.com, always mainnet.
  *
  * The build picks one with VITE_ACS_ENV. Release workflows set "production";
- * every other build (dev, CI, beta) is staging. Production still runs on
- * testnet4 until mainnet is approved: at launch, change PRODUCTION_NETWORK and
- * the production label here, and the firmware defaults (main/Kconfig.projbuild,
- * config-*.cvs), in one release.
+ * every other build (dev, CI, beta) is staging. The firmware defaults for a
+ * miner with no pool saved are separate (main/Kconfig.projbuild, config-*.cvs).
  */
 
 import { addressMessage, checkAddress } from "../../utils/addressCheck";
@@ -37,9 +35,6 @@ export interface PoolPreset {
 
 export const OTHER_POOL = "Other";
 
-/** Network of the production pool. testnet4 until the owner approves mainnet. */
-const PRODUCTION_NETWORK: BitcoinNetwork = "testnet4";
-
 const TESTNET_NOTE =
   "Solo mining: if your miner finds a block, the Bitcoin network pays your address directly. " +
   "This test runs on testnet4, so use a testnet address (tb1...).";
@@ -62,15 +57,14 @@ export function acsPoolFor(env: AcsEnv): PoolPreset {
       note: TESTNET_NOTE,
     };
   }
-  const test = PRODUCTION_NETWORK === "testnet4";
   return {
     url: "stratum.advancedcryptoservices.com",
     port: 3333,
-    label: test ? "ACS Solo Pool (testnet4 test)" : "ACS Solo Pool",
-    network: PRODUCTION_NETWORK,
+    label: "ACS Solo Pool",
+    network: "mainnet",
     dashboardUrl: "https://pool.advancedcryptoservices.com/{address}",
     dashboardName: "ACS Solo Pool",
-    note: test ? TESTNET_NOTE : MAINNET_NOTE,
+    note: MAINNET_NOTE,
   };
 }
 
