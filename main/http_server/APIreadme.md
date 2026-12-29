@@ -58,6 +58,7 @@ Get comprehensive system information including mining stats, hardware info, and 
   "bestSessionDiff": "2.1K", 
   "stratumDiff": 16.0,
   "isUsingFallbackStratum": 0,
+  "poolConnected": 1,
   "freeHeap": 180000,
   "coreVoltage": 1200,
   "coreVoltageActual": 1198,

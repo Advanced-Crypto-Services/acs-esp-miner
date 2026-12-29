@@ -68,6 +68,7 @@ void cleanQueue(GlobalState * GLOBAL_STATE) {
 
 void stratum_close_connection(GlobalState * GLOBAL_STATE)
 {
+    GLOBAL_STATE->SYSTEM_MODULE.pool_connected = false;
     if (GLOBAL_STATE->sock < 0) {
         ESP_LOGE(TAG, "Socket already shutdown, not shutting down again..");
         return;
@@ -288,6 +289,8 @@ void stratum_task(void * pvParameters)
                 stratum_close_connection(GLOBAL_STATE);
                 break;
             }
+            // A line from the pool proves the connection works. An open socket alone does not.
+            GLOBAL_STATE->SYSTEM_MODULE.pool_connected = true;
             ESP_LOGI(TAG, "rx: %s", line); // debug incoming stratum messages
             STRATUM_V1_parse(&stratum_api_v1_message, line);
             free(line);
