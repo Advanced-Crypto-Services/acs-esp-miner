@@ -68,7 +68,7 @@ void cleanQueue(GlobalState * GLOBAL_STATE) {
 
 void stratum_close_connection(GlobalState * GLOBAL_STATE)
 {
-    GLOBAL_STATE->SYSTEM_MODULE.pool_connected = false;
+    GLOBAL_STATE->SYSTEM_MODULE.pool_state = 0;
     if (GLOBAL_STATE->sock < 0) {
         ESP_LOGE(TAG, "Socket already shutdown, not shutting down again..");
         return;
@@ -204,6 +204,9 @@ void stratum_task(void * pvParameters)
             retry_attempts = 0;
         }
 
+        // The pool of this connection. The heartbeat task can clear is_using_fallback while the fallback connection
+        // is still open, so the flag alone does not say which pool a live connection is on.
+        const uint8_t conn_pool_state = GLOBAL_STATE->SYSTEM_MODULE.is_using_fallback ? 2 : 1;
         stratum_url = GLOBAL_STATE->SYSTEM_MODULE.is_using_fallback ? GLOBAL_STATE->SYSTEM_MODULE.fallback_pool_url : GLOBAL_STATE->SYSTEM_MODULE.pool_url;
         port = GLOBAL_STATE->SYSTEM_MODULE.is_using_fallback ? GLOBAL_STATE->SYSTEM_MODULE.fallback_pool_port : GLOBAL_STATE->SYSTEM_MODULE.pool_port;
 
@@ -248,6 +251,8 @@ void stratum_task(void * pvParameters)
             continue;
         }
         retry_attempts = 0;
+        // Text left from the connection before must not be read as a line of this one.
+        STRATUM_V1_clear_jsonrpc_buffer();
         // One "connected" event per boot and per switch, not one per reconnect.
         if (logged_target != (int) GLOBAL_STATE->SYSTEM_MODULE.is_using_fallback) {
             logged_target = (int) GLOBAL_STATE->SYSTEM_MODULE.is_using_fallback;
@@ -290,7 +295,7 @@ void stratum_task(void * pvParameters)
                 break;
             }
             // A line from the pool proves the connection works. An open socket alone does not.
-            GLOBAL_STATE->SYSTEM_MODULE.pool_connected = true;
+            GLOBAL_STATE->SYSTEM_MODULE.pool_state = conn_pool_state;
             ESP_LOGI(TAG, "rx: %s", line); // debug incoming stratum messages
             STRATUM_V1_parse(&stratum_api_v1_message, line);
             free(line);

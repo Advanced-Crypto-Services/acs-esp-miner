@@ -81,7 +81,7 @@ void SYSTEM_init_system(GlobalState * GLOBAL_STATE)
 
     // set fallback to false.
     module->is_using_fallback = false;
-    module->pool_connected = false;
+    module->pool_state = 0;
 
     // Initialize overheat_mode
     module->overheat_mode = nvs_config_get_u16(NVS_CONFIG_OVERHEAT_MODE, 0);

@@ -77,8 +77,9 @@ typedef struct
     uint16_t pool_port;
     uint16_t fallback_pool_port;
     bool is_using_fallback;
-    // True from the first line the pool sends on a connection until that connection closes.
-    bool pool_connected;
+    // 0: not connected. 1: the main pool, 2: the fallback pool. Set by the first line the pool sends on a
+    // connection, cleared when that connection closes.
+    uint8_t pool_state;
     uint16_t overheat_mode;
     uint32_t lastClockSync;
     bool is_screen_active;

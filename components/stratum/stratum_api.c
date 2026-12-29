@@ -75,6 +75,13 @@ static void realloc_json_buffer(size_t len)
     json_rpc_buffer_size = new;
 }
 
+void STRATUM_V1_clear_jsonrpc_buffer(void)
+{
+    if (json_rpc_buffer != NULL) {
+        memset(json_rpc_buffer, 0, json_rpc_buffer_size);
+    }
+}
+
 char * STRATUM_V1_receive_jsonrpc_line(int sockfd)
 {
     if (json_rpc_buffer == NULL) {
