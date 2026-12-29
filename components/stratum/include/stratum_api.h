@@ -68,6 +68,9 @@ void STRATUM_V1_initialize_buffer();
 
 char *STRATUM_V1_receive_jsonrpc_line(int sockfd);
 
+// Drops text that is waiting in the line buffer. Call it from the task that reads lines, on a new connection.
+void STRATUM_V1_clear_jsonrpc_buffer(void);
+
 // Longest product name sent in the mining.subscribe user agent, including the NUL.
 #define STRATUM_USER_AGENT_PRODUCT_MAX 32
 

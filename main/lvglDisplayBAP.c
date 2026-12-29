@@ -353,6 +353,11 @@ esp_err_t lvglUpdateDisplayNetworkBAP(GlobalState *GLOBAL_STATE)
     ret = sendRegisterDataBAP(LVGL_REG_POOL_PORTS, ports, sizeof(uint16_t) * 2);
     if (ret != ESP_OK) return ret;
 
+    // LVGL_REG_POOL_STATE (0x27). A display that does not know this register ignores it.
+    uint8_t poolState = module->pool_state;
+    ret = sendRegisterDataBAP(LVGL_REG_POOL_STATE, &poolState, 1);
+    if (ret != ESP_OK) return ret;
+
     return ESP_OK;
 }
 

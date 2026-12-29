@@ -22,6 +22,7 @@
 #define LVGL_REG_FALLBACK_URL   0x25
 #define LVGL_REG_POOL_PORTS     0x26
 #define LVGL_REG_PORTS         0x26
+#define LVGL_REG_POOL_STATE     0x27 // 1 byte: 0 not connected, 1 connected to the main pool, 2 connected to the fallback pool
 
 // Mining data registers (5 second updates)
 #define LVGL_REG_HASHRATE        0x30

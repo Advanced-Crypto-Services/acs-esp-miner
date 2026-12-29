@@ -10,6 +10,8 @@ export interface SystemInfo {
   bestSessionDiff: string;
   stratumDiff: number;
   isUsingFallbackStratum: number;
+  /** 1 from the first line the pool sends until the connection closes. Missing on older firmware. */
+  poolConnected?: number;
   isPSRAMAvailable: number;
   /** History the miner keeps for /api/system/statistics, in seconds. Absent on older firmware. */
   statsWindowSeconds?: number;
